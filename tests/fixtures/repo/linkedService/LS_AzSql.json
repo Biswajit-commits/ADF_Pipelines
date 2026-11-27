@@ -1,0 +1,15 @@
+{
+  "name": "LS_AzSql",
+  "properties": {
+    "type": "AzureSqlDatabase",
+    "typeProperties": {
+      "server": "fixture-sql.database.windows.net",
+      "database": "etl_db",
+      "userName": "fixture_user",
+      "password": {
+        "type": "SecureString",
+        "value": "FixtureP@ssw0rd!"
+      }
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "name": "PL_Medium",
+  "properties": {
+    "activities": [
+      {
+        "name": "GetCount",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT COUNT(*) AS n FROM dbo.orders"
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Generic",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": true
+        }
+      },
+      {
+        "name": "IfAny",
+        "type": "IfCondition",
+        "dependsOn": [
+          {
+            "activity": "GetCount",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "expression": {
+            "value": "@greater(1,0)",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "name": "CopyOrders",
+              "type": "Copy",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "DelimitedTextSource"
+                },
+                "sink": {
+                  "type": "AzureSqlSink"
+                }
+              },
+              "inputs": [
+                {
+                  "referenceName": "DS_Blob_File",
+                  "type": "DatasetReference"
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "DS_Sql_Table",
+                  "type": "DatasetReference"
+                }
+              ]
+            }
+          ],
+          "ifFalseActivities": []
+        }
+      }
+    ],
+    "parameters": {},
+    "variables": {}
+  }
+}

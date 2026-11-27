@@ -1,0 +1,16 @@
+{
+  "name": "LS_KV_Sql",
+  "properties": {
+    "type": "AzureSqlDatabase",
+    "typeProperties": {
+      "connectionString": {
+        "type": "AzureKeyVaultSecret",
+        "store": {
+          "referenceName": "LS_KV",
+          "type": "LinkedServiceReference"
+        },
+        "secretName": "sql-cs"
+      }
+    }
+  }
+}

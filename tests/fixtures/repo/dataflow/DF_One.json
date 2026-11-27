@@ -1,0 +1,26 @@
+{
+  "name": "DF_One",
+  "properties": {
+    "type": "MappingDataFlow",
+    "typeProperties": {
+      "sources": [
+        {
+          "name": "src"
+        }
+      ],
+      "sinks": [
+        {
+          "name": "snk"
+        }
+      ],
+      "transformations": [
+        {
+          "name": "t1"
+        },
+        {
+          "name": "t2"
+        }
+      ]
+    }
+  }
+}

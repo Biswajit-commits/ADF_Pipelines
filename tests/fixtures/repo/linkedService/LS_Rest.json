@@ -1,0 +1,14 @@
+{
+  "name": "LS_Rest",
+  "properties": {
+    "type": "RestService",
+    "parameters": {
+      "base": {
+        "type": "String"
+      }
+    },
+    "typeProperties": {
+      "url": "@{linkedService().base}"
+    }
+  }
+}

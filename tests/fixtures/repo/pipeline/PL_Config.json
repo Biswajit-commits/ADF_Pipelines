@@ -1,0 +1,163 @@
+{
+  "name": "PL_Config",
+  "properties": {
+    "activities": [
+      {
+        "name": "GetConfig",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "WITH recent AS (SELECT * FROM etl.load_log) SELECT c.* FROM etl.config c JOIN [etl].[watermark] w ON w.id = c.id JOIN recent r ON r.id = c.id"
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Generic",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": false
+        }
+      },
+      {
+        "name": "RunEach",
+        "type": "ForEach",
+        "dependsOn": [
+          {
+            "activity": "GetConfig",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "items": {
+            "value": "@activity('GetConfig').output.value",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 4,
+          "activities": [
+            {
+              "name": "CopyEach",
+              "type": "Copy",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "DelimitedTextSource"
+                },
+                "sink": {
+                  "type": "AzureSqlSink"
+                }
+              },
+              "inputs": [
+                {
+                  "referenceName": "DS_Blob_File",
+                  "type": "DatasetReference"
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "DS_Sql_Table",
+                  "type": "DatasetReference"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "GetOnPremWatermark",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource"
+          },
+          "dataset": {
+            "referenceName": "DS_OnPrem_Table",
+            "type": "DatasetReference"
+          }
+        }
+      },
+      {
+        "name": "GetByProc",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderStoredProcedureName": "etl.usp_get_config"
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Generic",
+            "type": "DatasetReference"
+          }
+        }
+      },
+      {
+        "name": "GetByExpression",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": {
+              "value": "@concat('SELECT * FROM ', pipeline().parameters.t)",
+              "type": "Expression"
+            }
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Generic",
+            "type": "DatasetReference"
+          }
+        }
+      },
+      {
+        "name": "GetQuoted",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT * FROM [etl].[o'brien]"
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Generic",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": true
+        }
+      }
+    ],
+    "parameters": {},
+    "variables": {}
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "DS_ADLS_File",
+  "properties": {
+    "type": "DelimitedText",
+    "linkedServiceName": {
+      "referenceName": "LS_ADLS",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {
+      "location": {
+        "type": "AzureBlobFSLocation"
+      }
+    }
+  }
+}

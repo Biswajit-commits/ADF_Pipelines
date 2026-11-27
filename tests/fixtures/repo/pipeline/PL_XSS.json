@@ -1,0 +1,19 @@
+{
+  "name": "PL_<script>alert(1)</script>",
+  "properties": {
+    "activities": [
+      {
+        "name": "Wait1",
+        "type": "Wait",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {}
+      }
+    ],
+    "parameters": {},
+    "variables": {}
+  }
+}

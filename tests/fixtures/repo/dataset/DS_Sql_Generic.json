@@ -1,0 +1,11 @@
+{
+  "name": "DS_Sql_Generic",
+  "properties": {
+    "type": "AzureSqlTable",
+    "linkedServiceName": {
+      "referenceName": "LS_AzSql",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {}
+  }
+}

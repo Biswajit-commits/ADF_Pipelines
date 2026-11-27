@@ -1,0 +1,38 @@
+{
+  "name": "PL_Simple_Low",
+  "properties": {
+    "activities": [
+      {
+        "name": "CopyOne",
+        "type": "Copy",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "DelimitedTextSource"
+          },
+          "sink": {
+            "type": "AzureSqlSink"
+          }
+        },
+        "inputs": [
+          {
+            "referenceName": "DS_Blob_File",
+            "type": "DatasetReference"
+          }
+        ],
+        "outputs": [
+          {
+            "referenceName": "DS_Sql_Table",
+            "type": "DatasetReference"
+          }
+        ]
+      }
+    ],
+    "parameters": {},
+    "variables": {}
+  }
+}

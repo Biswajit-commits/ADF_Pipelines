@@ -1,0 +1,9 @@
+{
+  "name": "LS_Blob",
+  "properties": {
+    "type": "AzureBlobStorage",
+    "typeProperties": {
+      "connectionString": "DefaultEndpointsProtocol=https;AccountName=fixture;AccountKey=abc"
+    }
+  }
+}

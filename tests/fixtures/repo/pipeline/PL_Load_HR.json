@@ -1,0 +1,158 @@
+{
+  "name": "PL_Load_HR",
+  "properties": {
+    "activities": [
+      {
+        "name": "NotifyFailure",
+        "type": "WebActivity",
+        "dependsOn": [
+          {
+            "activity": "UpsertEmployees",
+            "dependencyConditions": [
+              "Failed"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "url": "https://example.invalid/alert",
+          "method": "POST"
+        }
+      },
+      {
+        "name": "UpsertEmployees",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "ForEachFile",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "storedProcedureName": "hr.usp_upsert_employees"
+        },
+        "linkedServiceName": {
+          "referenceName": "LS_AzSql",
+          "type": "LinkedServiceReference"
+        }
+      },
+      {
+        "name": "ForEachFile",
+        "type": "ForEach",
+        "dependsOn": [
+          {
+            "activity": "ListHrFiles",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "items": {
+            "value": "@activity('ListHrFiles').output.value",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 4,
+          "activities": [
+            {
+              "name": "CopyHrFile",
+              "type": "Copy",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "DelimitedTextSource"
+                },
+                "sink": {
+                  "type": "AzureSqlSink"
+                }
+              },
+              "inputs": [
+                {
+                  "referenceName": "DS_ADLS_File",
+                  "type": "DatasetReference"
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "DS_Sql_Table",
+                  "type": "DatasetReference"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "ListHrFiles",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT file_name FROM hr.file_list WHERE active = 1"
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Generic",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": false
+        }
+      },
+      {
+        "name": "WriteAudit",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "UpsertEmployees",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "storedProcedureName": "hr.usp_audit"
+        },
+        "linkedServiceName": {
+          "referenceName": "LS_AzSql",
+          "type": "LinkedServiceReference"
+        }
+      }
+    ],
+    "parameters": {
+      "region": {
+        "type": "String",
+        "defaultValue": "EU"
+      }
+    },
+    "variables": {},
+    "folder": {
+      "name": "HR"
+    }
+  }
+}

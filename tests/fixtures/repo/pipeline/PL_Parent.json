@@ -1,0 +1,47 @@
+{
+  "name": "PL_Parent",
+  "properties": {
+    "activities": [
+      {
+        "name": "RunChild",
+        "type": "ExecutePipeline",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "pipeline": {
+            "referenceName": "PL_Simple_Low",
+            "type": "PipelineReference"
+          },
+          "waitOnCompletion": true
+        }
+      },
+      {
+        "name": "RunDataFlow",
+        "type": "ExecuteDataFlow",
+        "dependsOn": [
+          {
+            "activity": "RunChild",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "dataflow": {
+            "referenceName": "DF_One",
+            "type": "DataFlowReference"
+          }
+        }
+      }
+    ],
+    "parameters": {},
+    "variables": {}
+  }
+}

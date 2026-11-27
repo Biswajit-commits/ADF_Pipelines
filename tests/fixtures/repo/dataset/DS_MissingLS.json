@@ -1,0 +1,11 @@
+{
+  "name": "DS_MissingLS",
+  "properties": {
+    "type": "DelimitedText",
+    "linkedServiceName": {
+      "referenceName": "LS_DoesNotExist",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {}
+  }
+}

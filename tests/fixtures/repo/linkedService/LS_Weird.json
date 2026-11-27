@@ -1,0 +1,7 @@
+{
+  "name": "LS_Weird",
+  "properties": {
+    "type": "MadeUpStore",
+    "typeProperties": {}
+  }
+}

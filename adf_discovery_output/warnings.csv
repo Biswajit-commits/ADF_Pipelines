@@ -1,0 +1,7 @@
+﻿object_type,object_name,pipeline_name,message
+linkedService,LS_AzureKeyVault,,Unknown linked service type 'AzureKeyVault'
+activity,ACT_LKP_Get_High_WaterMark_TimeStamp,PL_Increamental_Pipeline,Could not determine the config table read by this Lookup (access method: table)
+activity,ACT_LKP_Get_High_WaterMark_TimeStamp,PL_Increamental_Pipeline_with_Logic_App,Could not determine the config table read by this Lookup (access method: table)
+activity,ACT_LKP_Get_High_WaterMark_TimeStamp,PL_Increamental_Pipeline_with_Variable,Could not determine the config table read by this Lookup (access method: table)
+activity,ACT_Lookup_threshold_count,PL_Lookup_Threshold_value_and_Copy,Could not determine the config table read by this Lookup (access method: table)
+activity,Lookup1,PL_MergeCSV,Could not determine the config table read by this Lookup (access method: table)

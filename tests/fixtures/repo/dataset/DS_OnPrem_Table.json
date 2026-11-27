@@ -1,0 +1,14 @@
+{
+  "name": "DS_OnPrem_Table",
+  "properties": {
+    "type": "SqlServerTable",
+    "linkedServiceName": {
+      "referenceName": "LS_SqlOnPrem",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {
+      "schema": "etl",
+      "table": "watermark"
+    }
+  }
+}

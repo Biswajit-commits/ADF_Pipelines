@@ -1,0 +1,15 @@
+{
+  "name": "DS_Blob_File",
+  "properties": {
+    "type": "DelimitedText",
+    "linkedServiceName": {
+      "referenceName": "LS_Blob",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {
+      "location": {
+        "type": "AzureBlobStorageLocation"
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "DS_Sql_Table",
+  "properties": {
+    "type": "AzureSqlTable",
+    "linkedServiceName": {
+      "referenceName": "LS_AzSql",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {
+      "schema": "stg",
+      "table": "sales"
+    }
+  }
+}

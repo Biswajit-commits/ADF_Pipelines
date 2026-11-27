@@ -1,0 +1,25 @@
+﻿rank,fingerprint_id,fingerprint_text,pipeline_count,percent_of_pipelines,cumulative_percent,example_pipelines,uses_onprem_count
+1,90f292d569,Copy(db->file),19,32.8,32.8,PL_1_Customer;PL_2_Product;PL_3_Address;PL_Copy_Customer;PL_Copy_Customer_To_CSV_Pipe,0
+2,ee3c25faed,Lookup(db) > If[T: Copy(db->file) | F: ],7,12.1,44.9,PL_Child-Pipeline-NestedIf-example;PL_Child_Pipeline_NestedIf;PL_If-example;PL_If_Example;PL_Ingestion_Product_Addres_To_JSON_Child,0
+3,5544bde75b,Copy(api->file),3,5.2,50.1,PL_Rest_API_Pagination;PL_Rest_Api;PL_Rest_Api_India,0
+4,0d5d25f203,ForEachSeq[Copy(db->file)],3,5.2,55.3,PL_ForEach;PL_ForEach_Example_3;PL_ForEach_Example_copy_Customer_Address,0
+5,72befdf44a,Copy(file->file),2,3.4,58.7,PL_Copy_Customer_JSON_To_Folder;PL_SFTP_Server,0
+6,a373348dbc,DataFlow,2,3.4,62.1,PL_DS_SCD_Type-2;PL_Dataflow_Eexcution,0
+7,f9ac82944a,ForEach[Copy(db->file)],2,3.4,65.5,PL_Copy_3_tables;PL_Foreach_Example,0
+8,a0cc7432dd,GetMeta(file) > ForEach[If[T: Copy(file->file) | F: ]],2,3.4,68.9,PL_Get-Metadata-Example_2;PL_Get_Metadata_2,0
+9,ba5abc3d0a,Lookup(db) > ForEach[Copy(db->file)],2,3.4,72.3,PL_Lookup_and_Foreach;PL_Lookup_and_Foreach_Example,0
+10,32e677b61e,Lookup(db) > If[T: Copy(db->file) > ExecPipe | F: ],2,3.4,75.7,PL_NestedIf;PL_NestedIf-example,0
+11,9dca55190c,Copy(db->file) > Copy(db->file),1,1.7,77.4,PL_Without_Foreach_Example,0
+12,8fa9badf02,Copy(file->db),1,1.7,79.1,PL_SCD_Type-1,0
+13,c04b5b5425,ExecPipe > ExecPipe > ExecPipe,1,1.7,80.8,PL_Exceute_PL1_PL2_PL3,0
+14,8e4cefe772,GetMeta(file),1,1.7,82.5,PL_Get-Metadata,0
+15,52ea5cee16,GetMeta(file) > If[T: Copy(file->db) | F: ],1,1.7,84.2,PL_Get_File_Existance_and_Copy,0
+16,ae2dbe4613,GetMeta(file) > If[T: Copy(file->file) | F: ],1,1.7,85.9,PL_Get_Metadata,0
+17,114937d7bb,Lookup(db) > If[T: Copy(db->db) | F: ],1,1.7,87.6,PL_Foreach_Example_2,0
+18,885ad98b53,Lookup(db) > If[T: Copy(db->file) | F: ] > ExecPipe,1,1.7,89.3,PL_Ingestion_Product_Addres_To_JSON,0
+19,3d60265e2a,Lookup(db) > Lookup(db) > Copy(db->file) > Copy(db->db),1,1.7,91.0,PL_Increamental_Pipeline_using_HW_Table,0
+20,c793a2bdcc,Lookup(db) > Lookup(file) > If[T: Copy(db->file) | F: ],1,1.7,92.7,PL_Lookup_Threshold_value_and_Copy,0
+21,a7e84dcc5d,Lookup(file) > Copy(file->file),1,1.7,94.4,PL_MergeCSV,0
+22,279069c856,Lookup(file) > Lookup(db) > (onFail)Web + Copy(db->file) > Copy(db->file),1,1.7,96.1,PL_Increamental_Pipeline_with_Logic_App,0
+23,2ceab41cf5,Lookup(file) > Lookup(db) > Copy(db->file) > Copy(db->file),1,1.7,97.8,PL_Increamental_Pipeline,0
+24,0e955e9e65,Lookup(file) > SetVar > Lookup(db) > Copy(db->file) > Copy(db->file),1,1.7,99.5,PL_Increamental_Pipeline_with_Variable,0

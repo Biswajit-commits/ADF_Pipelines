@@ -1,0 +1,8 @@
+{
+  "file": ["AzureBlobStorage", "AzureBlobFS", "AzureDataLakeStore", "AzureFileStorage", "AmazonS3", "GoogleCloudStorage", "FileServer", "Sftp", "FtpServer", "Hdfs"],
+  "db": ["SqlServer", "AzureSqlDatabase", "AzureSqlMI", "Oracle", "MySql", "AzureMySql", "PostgreSql", "AzurePostgreSql", "Db2", "SapHana", "Sybase"],
+  "dw": ["AzureSqlDW", "Snowflake", "SnowflakeV2", "AmazonRedshift", "GoogleBigQuery", "Teradata", "Netezza"],
+  "api": ["RestService", "HttpServer", "OData"],
+  "nosql": ["CosmosDb", "CosmosDbMongoDbApi", "MongoDbV2", "AzureTableStorage", "Cassandra"],
+  "saas": ["Salesforce", "SalesforceV2", "Dynamics", "DynamicsCrm", "SapTable", "SapOpenHub", "ServiceNow", "SharePointOnlineList"]
+}

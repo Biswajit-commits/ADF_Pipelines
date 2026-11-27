@@ -1,0 +1,13 @@
+{
+  "name": "LS_MissingIR",
+  "properties": {
+    "type": "Sftp",
+    "connectVia": {
+      "referenceName": "IR_Missing",
+      "type": "IntegrationRuntimeReference"
+    },
+    "typeProperties": {
+      "host": "sftp.example.invalid"
+    }
+  }
+}

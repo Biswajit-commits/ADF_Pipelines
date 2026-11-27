@@ -1,0 +1,186 @@
+{
+  "name": "PL_Nested",
+  "properties": {
+    "activities": [
+      {
+        "name": "GetItems",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT * FROM etl.items"
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Generic",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": false
+        }
+      },
+      {
+        "name": "EachItem",
+        "type": "ForEach",
+        "dependsOn": [
+          {
+            "activity": "GetItems",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "items": {
+            "value": "@activity('GetItems').output.value",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 4,
+          "activities": [
+            {
+              "name": "CheckMode",
+              "type": "IfCondition",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0
+              },
+              "typeProperties": {
+                "expression": {
+                  "value": "@equals(item().mode,'x')",
+                  "type": "Expression"
+                },
+                "ifTrueActivities": [
+                  {
+                    "name": "RouteByType",
+                    "type": "Switch",
+                    "dependsOn": [],
+                    "policy": {
+                      "timeout": "0.12:00:00",
+                      "retry": 0
+                    },
+                    "typeProperties": {
+                      "on": {
+                        "value": "@item().type",
+                        "type": "Expression"
+                      },
+                      "cases": [
+                        {
+                          "value": "full",
+                          "activities": [
+                            {
+                              "name": "CopyFull",
+                              "type": "Copy",
+                              "dependsOn": [],
+                              "policy": {
+                                "timeout": "0.12:00:00",
+                                "retry": 0
+                              },
+                              "typeProperties": {
+                                "source": {
+                                  "type": "DelimitedTextSource"
+                                },
+                                "sink": {
+                                  "type": "AzureSqlSink"
+                                }
+                              },
+                              "inputs": [
+                                {
+                                  "referenceName": "DS_Blob_File",
+                                  "type": "DatasetReference"
+                                }
+                              ],
+                              "outputs": [
+                                {
+                                  "referenceName": "DS_Sql_Table",
+                                  "type": "DatasetReference"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "value": "delta",
+                          "activities": [
+                            {
+                              "name": "WaitDelta",
+                              "type": "Wait",
+                              "dependsOn": [],
+                              "policy": {
+                                "timeout": "0.12:00:00",
+                                "retry": 0
+                              },
+                              "typeProperties": {
+                                "waitTimeInSeconds": 1
+                              }
+                            }
+                          ]
+                        }
+                      ],
+                      "defaultActivities": [
+                        {
+                          "name": "SetDefault",
+                          "type": "SetVariable",
+                          "dependsOn": [],
+                          "policy": {
+                            "timeout": "0.12:00:00",
+                            "retry": 0
+                          },
+                          "typeProperties": {
+                            "variableName": "v",
+                            "value": "x"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "ifFalseActivities": [
+                  {
+                    "name": "PollUntilDone",
+                    "type": "Until",
+                    "dependsOn": [],
+                    "policy": {
+                      "timeout": "0.12:00:00",
+                      "retry": 0
+                    },
+                    "typeProperties": {
+                      "expression": {
+                        "value": "@equals(1,1)",
+                        "type": "Expression"
+                      },
+                      "activities": [
+                        {
+                          "name": "PollWait",
+                          "type": "Wait",
+                          "dependsOn": [],
+                          "policy": {
+                            "timeout": "0.12:00:00",
+                            "retry": 0
+                          },
+                          "typeProperties": {
+                            "waitTimeInSeconds": 5
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "parameters": {},
+    "variables": {}
+  }
+}

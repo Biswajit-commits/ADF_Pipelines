@@ -1,0 +1,158 @@
+{
+  "name": "PL_Load_Sales",
+  "properties": {
+    "activities": [
+      {
+        "name": "GetTableList",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT table_name FROM etl.sales_tables"
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Generic",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": false
+        }
+      },
+      {
+        "name": "LoopTables",
+        "type": "ForEach",
+        "dependsOn": [
+          {
+            "activity": "GetTableList",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "items": {
+            "value": "@activity('GetTableList').output.value",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 4,
+          "activities": [
+            {
+              "name": "CopyToStaging",
+              "type": "Copy",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "DelimitedTextSource"
+                },
+                "sink": {
+                  "type": "AzureSqlSink"
+                }
+              },
+              "inputs": [
+                {
+                  "referenceName": "DS_Blob_File",
+                  "type": "DatasetReference"
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "DS_Sql_Table",
+                  "type": "DatasetReference"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "MergeSales",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "LoopTables",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "storedProcedureName": "etl.usp_merge_sales"
+        },
+        "linkedServiceName": {
+          "referenceName": "LS_AzSql",
+          "type": "LinkedServiceReference"
+        }
+      },
+      {
+        "name": "LogSuccess",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "MergeSales",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "storedProcedureName": "etl.usp_log_success"
+        },
+        "linkedServiceName": {
+          "referenceName": "LS_AzSql",
+          "type": "LinkedServiceReference"
+        }
+      },
+      {
+        "name": "SendAlert",
+        "type": "WebActivity",
+        "dependsOn": [
+          {
+            "activity": "MergeSales",
+            "dependencyConditions": [
+              "Failed"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0
+        },
+        "typeProperties": {
+          "url": "https://example.invalid/alert",
+          "method": "POST"
+        }
+      }
+    ],
+    "parameters": {
+      "run_date": {
+        "type": "String",
+        "defaultValue": "2024-01-01"
+      }
+    },
+    "variables": {},
+    "folder": {
+      "name": "Sales"
+    }
+  }
+}

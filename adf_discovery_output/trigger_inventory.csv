@@ -1,0 +1,4 @@
+﻿trigger_name,trigger_type,runtime_state,pipelines,frequency,interval,start_time,time_zone,schedule_details,event_details
+Trigger_Every_1_Minute,ScheduleTrigger,Stopped,PL_1_Customer,Minute,1,2024-07-05T06:39:00,India Standard Time,,
+Trigger_Storage_1,BlobEventsTrigger,Stopped,PL_Increamental_Pipeline;PL_Increamental_Pipeline_with_Logic_App,,,,,,beginsWith=/landing/blobs/F1/;endsWith=.csv;events=Microsoft.Storage.BlobCreated;Microsoft.Storage.BlobDeleted
+Tumble1_trigger,TumblingWindowTrigger,Stopped,PL_Get_Metadata,Minute,5,2024-07-05T17:01:00Z,,,

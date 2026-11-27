@@ -1,0 +1,1 @@
+﻿config_table_id,schema,table,column_name,ordinal_position,data_type,max_length,numeric_precision,numeric_scale,datetime_precision,is_nullable,default_value,is_identity,identity_seed,identity_increment,is_primary_key,primary_key_ordinal,is_sensitive
