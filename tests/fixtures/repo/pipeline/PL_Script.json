@@ -1,0 +1,48 @@
+{
+  "name": "PL_<script>alert(1)</script>",
+  "properties": {
+    "activities": [
+      {
+        "name": "Fancy",
+        "type": "FancyNewActivity",
+        "dependsOn": [],
+        "typeProperties": {}
+      },
+      {
+        "name": "ToWeird",
+        "type": "Copy",
+        "dependsOn": [],
+        "inputs": [
+          {
+            "referenceName": "DS_Blob_File",
+            "type": "DatasetReference"
+          }
+        ],
+        "outputs": [
+          {
+            "referenceName": "DS_Weird",
+            "type": "DatasetReference"
+          }
+        ],
+        "typeProperties": {
+          "source": {
+            "type": "DelimitedTextSource"
+          },
+          "sink": {
+            "type": "AzureSqlSink"
+          }
+        }
+      },
+      {
+        "name": "Callout",
+        "type": "WebActivity",
+        "dependsOn": [],
+        "typeProperties": {},
+        "linkedServiceName": {
+          "referenceName": "LS_Rest",
+          "type": "LinkedServiceReference"
+        }
+      }
+    ]
+  }
+}

@@ -1,204 +1,150 @@
-"""Structural fingerprints (Section 8) and pattern candidates (Section 8.5)."""
+"""Short labels, dependency levels, structural fingerprints and pattern candidates."""
+
 from __future__ import annotations
 
 import hashlib
 from collections import defaultdict
-from dataclasses import dataclass, field
+from typing import Any
 
-from .models import Activity, Estate, Pipeline
+from .loader import iter_activities
+from .models import Activity, Pipeline
 from .warnings_log import WarningsLog
 
 CONDITION_PREFIX = {"Failed": "onFail", "Completed": "onDone", "Skipped": "onSkip"}
-CATEGORY_LABELS = {"Lookup", "GetMetadata", "Delete"}
+CONTAINERS = {"ForEach", "Until", "IfCondition", "Switch"}
 
 
-def _ascii(text: str) -> str:
-    return text.encode("ascii", "replace").decode("ascii")
+def short_label(act: Activity, labels: dict[str, str], warnings: WarningsLog | None = None) -> str:
+    """Short label of an activity without nested content (Section 8.2)."""
+    if act.type == "ForEach" and act.is_sequential:
+        return labels.get("ForEach.sequential", "ForEachSeq")
+    template = labels.get(act.type)
+    if template is None:
+        if warnings is not None:
+            warnings.add("activity", act.name, f"Unknown activity type '{act.type}'", act.pipeline_name)
+        return f"Other({act.type})"
+    return template.format(source=act.source_category or "unknown", sink=act.sink_category or "unknown")
 
 
-class Fingerprinter:
-    """Builds labels, levels and fingerprint text for pipelines."""
-
-    def __init__(self, labels: dict[str, str], warnings: WarningsLog) -> None:
-        self.labels = labels
-        self.warnings = warnings
-
-    # Step 2 -------------------------------------------------------------------
-    def base_label(self, act: Activity) -> str:
-        """Short label without nested content (used in activity_inventory.csv)."""
-        label = self.labels.get(act.type)
-        if label is None:
-            self.warnings.add("activity", act.name, f"Unknown activity type '{act.type}'", act.pipeline_name)
-            return _ascii(f"Other({act.type})")
-        if act.type == "Copy":
-            return f"{label}({act.source_category or 'unknown'}->{act.sink_category or 'unknown'})"
-        if act.type in CATEGORY_LABELS:
-            return f"{label}({act.source_category or 'unknown'})"
-        if act.type == "ForEach" and act.is_sequential:
-            return f"{label}Seq"
-        return _ascii(label)
-
-    @staticmethod
-    def dependency_prefix(act: Activity) -> str:
-        """Prefix such as (onFail) or (onDone,onSkip); empty when all conditions are Succeeded."""
-        mapped = {CONDITION_PREFIX[c] for d in act.depends_on for c in d.conditions if c in CONDITION_PREFIX}
-        return f"({','.join(sorted(mapped))})" if mapped else ""
-
-    # Step 3 -------------------------------------------------------------------
-    def assign_levels(self, acts: list[Activity], pipeline_name: str) -> None:
-        """Set act.level within one activity list (longest dependency path, cycles handled)."""
-        names = {a.name for a in acts}
-        deps: dict[str, set[str]] = {}
-        for a in acts:
-            valid = set()
-            for d in a.depends_on:
-                if d.activity in names:
-                    valid.add(d.activity)
-                else:
-                    self.warnings.add("activity", a.name,
-                                      f"Dependency on unknown activity '{d.activity}' (ignored)", pipeline_name)
-            deps[a.name] = valid
-        level: dict[str, int] = {}
-        remaining = [a.name for a in acts]
-        while remaining:
-            progress = False
-            for n in list(remaining):
-                if all(d in level for d in deps[n]):
-                    level[n] = 1 + max((level[d] for d in deps[n]), default=-1)
-                    remaining.remove(n)
-                    progress = True
-            if progress:
-                continue
-            # Stuck: a cycle exists. Place the source cycle(s) at the next free level.
-            cyc = self._source_cycles(remaining, deps)
-            nxt = 1 + max(level.values(), default=-1)
-            for n in cyc:
-                level[n] = nxt
-                remaining.remove(n)
-            self.warnings.add("pipeline", pipeline_name,
-                              f"Dependency cycle detected among: {', '.join(sorted(cyc))}", pipeline_name)
-        for a in acts:
-            a.level = level[a.name]
-
-    @staticmethod
-    def _source_cycles(remaining: list[str], deps: dict[str, set[str]]) -> list[str]:
-        """Strongly connected components (size>1 or self-loop) with no pending deps outside themselves."""
-        rem = set(remaining)
-        index: dict[str, int] = {}
-        low: dict[str, int] = {}
-        stack: list[str] = []
-        on: set[str] = set()
-        comps: list[set[str]] = []
-        counter = [0]
-
-        def strong(v: str) -> None:
-            index[v] = low[v] = counter[0]
-            counter[0] += 1
-            stack.append(v)
-            on.add(v)
-            for w in deps[v] & rem:
-                if w not in index:
-                    strong(w)
-                    low[v] = min(low[v], low[w])
-                elif w in on:
-                    low[v] = min(low[v], index[w])
-            if low[v] == index[v]:
-                comp = set()
-                while True:
-                    w = stack.pop()
-                    on.discard(w)
-                    comp.add(w)
-                    if w == v:
-                        break
-                comps.append(comp)
-
-        for v in sorted(rem):
-            if v not in index:
-                strong(v)
-        out: list[str] = []
-        for c in comps:
-            is_cycle = len(c) > 1 or any(v in deps[v] for v in c)
-            outside = set().union(*(deps[v] for v in c)) & rem - c
-            if is_cycle and not outside:
-                out.extend(sorted(c))
-        return out or sorted(rem)
-
-    # Steps 4-5 ----------------------------------------------------------------
-    def list_text(self, acts: list[Activity], pipeline_name: str) -> str:
-        """Fingerprint text for one activity list (empty string when the list is empty)."""
-        if not acts:
-            return ""
-        self.assign_levels(acts, pipeline_name)
-        by_level: dict[int, list[str]] = defaultdict(list)
-        for a in acts:
-            a.short_label = self.base_label(a)
-            a.dependency_prefix = self.dependency_prefix(a)
-            by_level[a.level].append(a.dependency_prefix + self.container_text(a, pipeline_name))
-        return " > ".join(" + ".join(sorted(by_level[lv])) for lv in sorted(by_level))
-
-    def container_text(self, act: Activity, pipeline_name: str) -> str:
-        """Label with nested content filled in for containers (Step 4)."""
-        base = act.short_label
-        if not act.is_container:
-            return base
-        branches = {br: self.list_text(inner, pipeline_name) for br, inner in act.inner}
-        if act.type in ("ForEach", "Until"):
-            return f"{base}[{branches.get('loop', '')}]"
-        if act.type == "IfCondition":
-            return f"{base}[T: {branches.get('ifTrue', '')} | F: {branches.get('ifFalse', '')}]"
-        cases = sorted(v for k, v in branches.items() if k.startswith("case:"))
-        return f"{base}[{' | '.join(cases)} || default: {branches.get('default', '')}]"
-
-    def pipeline_text(self, pl: Pipeline) -> str:
-        """Fingerprint text for a pipeline; EMPTY when it has no activities."""
-        return _ascii(self.list_text(pl.activities, pl.name)) or "EMPTY"
+def is_other_label(act: Activity, labels: dict[str, str]) -> bool:
+    """True if the activity type has no configured label."""
+    return act.type not in labels
 
 
-def fingerprint_id(text: str) -> str:
-    """First 10 hex characters of the MD5 of the UTF-8 fingerprint text."""
-    return hashlib.md5(text.encode("utf-8")).hexdigest()[:10]
+def dependency_prefix(act: Activity) -> str:
+    """Prefix such as (onFail) or (onFail,onSkip) for non-Succeeded dependency conditions."""
+    mapped = {CONDITION_PREFIX[c] for d in act.depends_on for c in d.conditions if c in CONDITION_PREFIX}
+    return f"({','.join(sorted(mapped))})" if mapped else ""
+
+
+def assign_levels(acts: list[Activity], warnings: WarningsLog, pipeline_name: str) -> None:
+    """Assign dependency levels within one activity list, recursively for inner lists (Section 8.4 Step 3)."""
+    names = {a.name for a in acts}
+    deps: dict[int, list[int]] = {}
+    index = {a.name: i for i, a in enumerate(acts)}
+    for i, a in enumerate(acts):
+        deps[i] = []
+        for d in a.depends_on:
+            if d.activity in names:
+                deps[i].append(index[d.activity])
+            else:
+                warnings.add("activity", a.name, f"Dependency on unknown activity '{d.activity}' ignored",
+                             pipeline_name)
+    level: dict[int, int] = {}
+    remaining = set(range(len(acts)))
+    while remaining:
+        ready = [i for i in remaining if all(j in level for j in deps[i])]
+        if ready:
+            for i in ready:
+                level[i] = 1 + max((level[j] for j in deps[i]), default=-1)
+                remaining.discard(i)
+            continue
+        # Cycle: activities in a cycle (strongly connected) go to the next free level.
+        cyc = _cycle_members(remaining, deps)
+        nxt = 1 + max(level.values(), default=-1)
+        for i in cyc:
+            level[i] = nxt
+            remaining.discard(i)
+        warnings.add("pipeline", pipeline_name, "Dependency cycle between activities: "
+                     + ", ".join(sorted(acts[i].name for i in cyc)), pipeline_name)
+    for i, a in enumerate(acts):
+        a.level = level[i]
+        for _, inner in a.inner:
+            assign_levels(inner, warnings, pipeline_name)
+
+
+def _cycle_members(remaining: set[int], deps: dict[int, list[int]]) -> set[int]:
+    """Nodes among the remaining ones that lie on a cycle (falls back to all remaining)."""
+    members = set()
+    for start in remaining:
+        stack, seen = [j for j in deps[start] if j in remaining], set()
+        while stack:
+            n = stack.pop()
+            if n == start:
+                members.add(start)
+                break
+            if n not in seen:
+                seen.add(n)
+                stack.extend(j for j in deps[n] if j in remaining)
+    return members or set(remaining)
+
+
+def list_fingerprint(acts: list[Activity], labels: dict[str, str]) -> str:
+    """Fingerprint text of one activity list (Steps 2, 4 and 5). Levels must be assigned."""
+    by_level: dict[int, list[str]] = defaultdict(list)
+    for a in acts:
+        by_level[a.level].append(dependency_prefix(a) + activity_body(a, labels))
+    return " > ".join(" + ".join(sorted(by_level[lv])) for lv in sorted(by_level))
+
+
+def activity_body(a: Activity, labels: dict[str, str]) -> str:
+    """Label of an activity including the fingerprint of nested content for containers."""
+    base = short_label(a, labels)
+    inner = {br: list_fingerprint(lst, labels) for br, lst in a.inner}
+    if a.type in ("ForEach", "Until"):
+        return f"{base}[{inner.get('loop', '')}]"
+    if a.type == "IfCondition":
+        return f"{base}[T: {inner.get('ifTrue', '')} | F: {inner.get('ifFalse', '')}]"
+    if a.type == "Switch":
+        cases = sorted(v for k, v in inner.items() if k.startswith("case:"))
+        return f"{base}[{' | '.join(cases)} || default: {inner.get('default', '')}]"
+    return base
+
+
+def pipeline_fingerprint(pl: Pipeline, labels: dict[str, str]) -> tuple[str, str]:
+    """Return (fingerprint_id, fingerprint_text) of a pipeline."""
+    text = list_fingerprint(pl.activities, labels) or "EMPTY"
+    text = text.encode("ascii", "replace").decode("ascii")
+    return hashlib.md5(text.encode("utf-8")).hexdigest()[:10], text
 
 
 def max_nesting_depth(pl: Pipeline) -> int:
-    """0 with no containers; 1 if containers hold no containers; and so on."""
-    return max((a.nesting_depth + 1 for a in pl.all_activities() if a.is_container), default=0)
+    """0 if no containers; otherwise the deepest container nesting."""
+    return max((a.nesting_depth + 1 for a in iter_activities(pl.activities) if a.type in CONTAINERS), default=0)
 
 
-@dataclass
-class FingerprintResult:
-    """Per-pipeline fingerprint plus the grouped pattern candidates."""
-
-    by_pipeline: dict[str, tuple[str, str]] = field(default_factory=dict)  # name -> (id, text)
-    candidates: list[dict] = field(default_factory=list)
-    rank_by_id: dict[str, int] = field(default_factory=dict)
-
-
-def build_fingerprints(estate: Estate, labels: dict[str, str], warnings: WarningsLog,
-                       onprem_pipelines: set[str] | None = None) -> FingerprintResult:
-    """Fingerprint every pipeline (Steps 1-6) and group them into pattern candidates (Step 7)."""
-    fp = Fingerprinter(labels, warnings)
-    res = FingerprintResult()
-    for name in sorted(estate.pipelines):
-        text = fp.pipeline_text(estate.pipelines[name])
-        res.by_pipeline[name] = (fingerprint_id(text), text)
-    onprem_pipelines = onprem_pipelines or set()
-    groups: dict[str, list[str]] = defaultdict(list)
-    texts: dict[str, str] = {}
-    for name, (fid, text) in res.by_pipeline.items():
-        groups[fid].append(name)
-        texts[fid] = text
-    total = len(res.by_pipeline) or 1
-    ordered = sorted(groups, key=lambda f: (-len(groups[f]), texts[f]))
-    cumulative = 0.0
-    for rank, fid in enumerate(ordered, start=1):
-        names = sorted(groups[fid])
-        pct = round(100.0 * len(names) / total, 1)
+def build_fingerprints(pipelines: list[Pipeline], labels: dict[str, str],
+                       onprem: dict[str, bool]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Build pipeline_fingerprints rows and pattern_candidates rows."""
+    fp_rows = []
+    for pl in sorted(pipelines, key=lambda p: p.name):
+        fid, text = pipeline_fingerprint(pl, labels)
+        fp_rows.append({"pipeline_name": pl.name, "fingerprint_id": fid, "fingerprint_text": text,
+                        "activity_count": sum(1 for _ in iter_activities(pl.activities)),
+                        "max_nesting_depth": max_nesting_depth(pl)})
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in fp_rows:
+        groups[r["fingerprint_id"]].append(r)
+    total = len(fp_rows) or 1
+    ordered = sorted(groups.values(), key=lambda g: (-len(g), g[0]["fingerprint_text"]))
+    patterns, cumulative = [], 0.0
+    for rank, g in enumerate(ordered, 1):
+        pct = round(100.0 * len(g) / total, 1)
         cumulative = round(cumulative + pct, 1)
-        res.rank_by_id[fid] = rank
-        res.candidates.append({
-            "rank": rank, "fingerprint_id": fid, "fingerprint_text": texts[fid],
-            "pipeline_count": len(names), "percent_of_pipelines": pct,
-            "cumulative_percent": min(cumulative, 100.0), "example_pipelines": names[:5],
-            "uses_onprem_count": sum(1 for n in names if n in onprem_pipelines),
-        })
-    return res
+        names = sorted(r["pipeline_name"] for r in g)
+        patterns.append({"rank": rank, "fingerprint_id": g[0]["fingerprint_id"],
+                         "fingerprint_text": g[0]["fingerprint_text"], "pipeline_count": len(g),
+                         "percent_of_pipelines": pct, "cumulative_percent": cumulative,
+                         "example_pipelines": names[:5],
+                         "uses_onprem_count": sum(1 for n in names if onprem.get(n))})
+    return fp_rows, patterns

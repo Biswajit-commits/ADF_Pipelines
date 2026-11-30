@@ -3,12 +3,11 @@
   "properties": {
     "type": "SqlServerTable",
     "linkedServiceName": {
-      "referenceName": "LS_SqlOnPrem",
+      "referenceName": "LS_OnPrem_Sql",
       "type": "LinkedServiceReference"
     },
     "typeProperties": {
-      "schema": "etl",
-      "table": "watermark"
+      "tableName": "[cfg].[jobs]"
     }
   }
 }

@@ -6,10 +6,6 @@
       "referenceName": "LS_ADLS",
       "type": "LinkedServiceReference"
     },
-    "typeProperties": {
-      "location": {
-        "type": "AzureBlobFSLocation"
-      }
-    }
+    "typeProperties": {}
   }
 }

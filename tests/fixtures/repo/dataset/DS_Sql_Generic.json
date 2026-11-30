@@ -6,6 +6,11 @@
       "referenceName": "LS_AzSql",
       "type": "LinkedServiceReference"
     },
-    "typeProperties": {}
+    "typeProperties": {},
+    "parameters": {
+      "tbl": {
+        "type": "string"
+      }
+    }
   }
 }

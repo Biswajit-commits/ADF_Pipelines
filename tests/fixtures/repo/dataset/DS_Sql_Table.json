@@ -7,8 +7,8 @@
       "type": "LinkedServiceReference"
     },
     "typeProperties": {
-      "schema": "stg",
-      "table": "sales"
+      "schema": "etl",
+      "table": "config"
     }
   }
 }

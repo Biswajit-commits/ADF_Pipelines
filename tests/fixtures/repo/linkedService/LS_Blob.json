@@ -3,7 +3,7 @@
   "properties": {
     "type": "AzureBlobStorage",
     "typeProperties": {
-      "connectionString": "DefaultEndpointsProtocol=https;AccountName=fixture;AccountKey=abc"
+      "connectionString": "DefaultEndpointsProtocol=https"
     }
   }
 }

@@ -6,8 +6,6 @@
       "referenceName": "LS_KV_Sql",
       "type": "LinkedServiceReference"
     },
-    "typeProperties": {
-      "tableName": "etl.kv_table"
-    }
+    "typeProperties": {}
   }
 }

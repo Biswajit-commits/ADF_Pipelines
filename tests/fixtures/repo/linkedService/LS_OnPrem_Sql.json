@@ -1,0 +1,23 @@
+{
+  "name": "LS_OnPrem_Sql",
+  "properties": {
+    "type": "SqlServer",
+    "connectVia": {
+      "referenceName": "IR_SelfHosted",
+      "type": "IntegrationRuntimeReference"
+    },
+    "typeProperties": {
+      "server": "onprem-sql01",
+      "database": "erp",
+      "userName": "fixture_user",
+      "password": {
+        "type": "AzureKeyVaultSecret",
+        "secretName": "pw",
+        "store": {
+          "referenceName": "LS_KV",
+          "type": "LinkedServiceReference"
+        }
+      }
+    }
+  }
+}

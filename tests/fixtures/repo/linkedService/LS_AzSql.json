@@ -3,13 +3,7 @@
   "properties": {
     "type": "AzureSqlDatabase",
     "typeProperties": {
-      "server": "fixture-sql.database.windows.net",
-      "database": "etl_db",
-      "userName": "fixture_user",
-      "password": {
-        "type": "SecureString",
-        "value": "FixtureP@ssw0rd!"
-      }
+      "connectionString": "Data Source=tcp:fixture-sql.database.windows.net,1433;Initial Catalog=etl_db;User ID=fixture_user;Password=FixturePassw0rd!;"
     }
   }
 }

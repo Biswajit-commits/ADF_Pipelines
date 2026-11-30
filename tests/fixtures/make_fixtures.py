@@ -1,253 +1,226 @@
-"""Builds the hand-made ADF fixture repository used by the tests.
+"""Generates the hand-made ADF JSON fixtures under tests/fixtures/repo and tests/fixtures/metadata.
 
-Run once (python tests/fixtures/make_fixtures.py) to regenerate tests/fixtures/repo and
-tests/fixtures/metadata. The generated JSON files are checked in; tests read them directly.
+Run once with: python tests/fixtures/make_fixtures.py
 """
+
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 HERE = Path(__file__).parent
 REPO = HERE / "repo"
 META = HERE / "metadata"
-
-FIXTURE_PASSWORD = "FixtureP@ssw0rd!"
+FIXTURE_PASSWORD = "FixturePassw0rd!"
 FIXTURE_USER = "fixture_user"
-FIXTURE_DATA_VALUE = "SECRET_DATA_VALUE_123"
+DATA_SECRET = "SECRETDATAVALUE123"
 
 
 def ref(name: str, kind: str = "DatasetReference") -> dict:
     return {"referenceName": name, "type": kind}
 
 
-def dep(activity: str, *conds: str) -> dict:
-    return {"activity": activity, "dependencyConditions": list(conds or ["Succeeded"])}
+def dep(name: str, cond: str = "Succeeded") -> dict:
+    return {"activity": name, "dependencyConditions": [cond]}
 
 
-def act(name: str, atype: str, depends: list | None = None, **extra) -> dict:
-    a = {"name": name, "type": atype, "dependsOn": depends or [],
-         "policy": {"timeout": "0.12:00:00", "retry": 0}, "typeProperties": extra.pop("tp", {})}
-    a.update(extra)
-    return a
-
-
-def copy(name: str, src: str, sink: str, depends: list | None = None) -> dict:
-    return act(name, "Copy", depends, inputs=[ref(src)], outputs=[ref(sink)],
-               tp={"source": {"type": "DelimitedTextSource"}, "sink": {"type": "AzureSqlSink"}})
-
-
-def lookup(name: str, dataset: str, query: str | None = None, first_row_only: bool | None = None,
-           depends: list | None = None, **source) -> dict:
-    src = {"type": "AzureSqlSource", **source}
+def lookup(name: str, ds: str, query=None, deps=None, first_row_only=None, proc=None) -> dict:
+    src: dict = {"type": "AzureSqlSource"}
     if query is not None:
         src["sqlReaderQuery"] = query
-    tp = {"source": src, "dataset": ref(dataset)}
+    if proc is not None:
+        src["sqlReaderStoredProcedureName"] = proc
+    tp: dict = {"source": src, "dataset": ref(ds)}
     if first_row_only is not None:
         tp["firstRowOnly"] = first_row_only
-    return act(name, "Lookup", depends, tp=tp)
+    return {"name": name, "type": "Lookup", "dependsOn": deps or [], "typeProperties": tp}
 
 
-def foreach(name: str, items_from: str, inner: list, sequential: bool = False, depends: list | None = None) -> dict:
-    return act(name, "ForEach", depends, tp={
-        "items": {"value": f"@activity('{items_from}').output.value", "type": "Expression"},
-        "isSequential": sequential, "batchCount": 4, "activities": inner})
+def copy(name: str, src: str, sink: str, deps=None) -> dict:
+    return {"name": name, "type": "Copy", "dependsOn": deps or [], "inputs": [ref(src)], "outputs": [ref(sink)],
+            "typeProperties": {"source": {"type": "DelimitedTextSource"}, "sink": {"type": "AzureSqlSink"}}}
 
 
-def proc(name: str, ls: str, proc_name: str, depends: list | None = None) -> dict:
-    return act(name, "SqlServerStoredProcedure", depends, linkedServiceName=ref(ls, "LinkedServiceReference"),
-               tp={"storedProcedureName": proc_name})
+def sp(name: str, proc: str, deps=None, ls: str = "LS_AzSql") -> dict:
+    return {"name": name, "type": "SqlServerStoredProcedure", "dependsOn": deps or [],
+            "linkedServiceName": ref(ls, "LinkedServiceReference"), "typeProperties": {"storedProcedureName": proc}}
 
 
-def web(name: str, depends: list | None = None) -> dict:
-    return act(name, "WebActivity", depends, tp={"url": "https://example.invalid/alert", "method": "POST"})
+def web(name: str, deps=None) -> dict:
+    return {"name": name, "type": "WebActivity", "dependsOn": deps or [],
+            "typeProperties": {"url": "about:blank", "method": "POST"}}
 
 
-def pipeline(name: str, activities: list, params: dict | None = None, folder: str | None = None) -> dict:
-    p = {"activities": activities, "parameters": params or {}, "variables": {}}
-    if folder:
-        p["folder"] = {"name": folder}
-    return {"name": name, "properties": p}
+def simple(name: str, typ: str, deps=None, **extra) -> dict:
+    d = {"name": name, "type": typ, "dependsOn": deps or [], "typeProperties": {}}
+    d.update(extra)
+    return d
 
 
-def load_sales() -> dict:
-    return pipeline("PL_Load_Sales", [
-        lookup("GetTableList", "DS_Sql_Generic", "SELECT table_name FROM etl.sales_tables", False),
-        foreach("LoopTables", "GetTableList", [copy("CopyToStaging", "DS_Blob_File", "DS_Sql_Table")],
-                depends=[dep("GetTableList")]),
-        proc("MergeSales", "LS_AzSql", "etl.usp_merge_sales", [dep("LoopTables")]),
-        proc("LogSuccess", "LS_AzSql", "etl.usp_log_success", [dep("MergeSales")]),
-        web("SendAlert", [dep("MergeSales", "Failed")]),
-    ], {"run_date": {"type": "String", "defaultValue": "2024-01-01"}}, folder="Sales")
+def load_pipeline(name: str, names: dict, src_ds: str, table: str) -> dict:
+    """Section 9 worked example, with renamable activities."""
+    n = names
+    return {"name": name, "properties": {"parameters": {"p_env": {"type": "string", "defaultValue": "dev"}},
+            "activities": [
+        lookup(n["lookup"], "DS_Sql_Generic", f"SELECT * FROM {table}", first_row_only=False),
+        {"name": n["loop"], "type": "ForEach", "dependsOn": [dep(n["lookup"])],
+         "typeProperties": {"isSequential": False,
+                            "items": {"value": f"@activity('{n['lookup']}').output.value", "type": "Expression"},
+                            "activities": [copy(n["copy"], src_ds, "DS_Sql_Generic")]}},
+        sp(n["merge"], n["proc1"], [dep(n["loop"])]),
+        sp(n["log"], n["proc2"], [dep(n["merge"])]),
+        web(n["alert"], [dep(n["merge"], "Failed")]),
+    ]}}
 
 
-def load_hr() -> dict:
-    return pipeline("PL_Load_HR", [
-        web("NotifyFailure", [dep("UpsertEmployees", "Failed")]),
-        proc("UpsertEmployees", "LS_AzSql", "hr.usp_upsert_employees", [dep("ForEachFile")]),
-        foreach("ForEachFile", "ListHrFiles", [copy("CopyHrFile", "DS_ADLS_File", "DS_Sql_Table")],
-                depends=[dep("ListHrFiles")]),
-        lookup("ListHrFiles", "DS_Sql_Generic", "SELECT file_name FROM hr.file_list WHERE active = 1", False),
-        proc("WriteAudit", "LS_AzSql", "hr.usp_audit", [dep("UpsertEmployees")]),
-    ], {"region": {"type": "String", "defaultValue": "EU"}}, folder="HR")
-
-
-def nested() -> dict:
-    switch = act("RouteByType", "Switch", tp={
-        "on": {"value": "@item().type", "type": "Expression"},
-        "cases": [
-            {"value": "full", "activities": [copy("CopyFull", "DS_Blob_File", "DS_Sql_Table")]},
-            {"value": "delta", "activities": [act("WaitDelta", "Wait", tp={"waitTimeInSeconds": 1})]},
-        ],
-        "defaultActivities": [act("SetDefault", "SetVariable", tp={"variableName": "v", "value": "x"})]})
-    until = act("PollUntilDone", "Until", tp={"expression": {"value": "@equals(1,1)", "type": "Expression"},
-                                             "activities": [act("PollWait", "Wait", tp={"waitTimeInSeconds": 5})]})
-    if_cond = act("CheckMode", "IfCondition", tp={
-        "expression": {"value": "@equals(item().mode,'x')", "type": "Expression"},
-        "ifTrueActivities": [switch], "ifFalseActivities": [until]})
-    return pipeline("PL_Nested", [
-        lookup("GetItems", "DS_Sql_Generic", "SELECT * FROM etl.items", False),
-        foreach("EachItem", "GetItems", [if_cond], depends=[dep("GetItems")]),
-    ])
-
-
-def config_pipeline() -> dict:
-    return pipeline("PL_Config", [
-        lookup("GetConfig", "DS_Sql_Generic",
-               "WITH recent AS (SELECT * FROM etl.load_log) SELECT c.* FROM etl.config c "
-               "JOIN [etl].[watermark] w ON w.id = c.id JOIN recent r ON r.id = c.id", False),
-        foreach("RunEach", "GetConfig", [copy("CopyEach", "DS_Blob_File", "DS_Sql_Table")],
-                depends=[dep("GetConfig")]),
-        lookup("GetOnPremWatermark", "DS_OnPrem_Table"),
-        lookup("GetByProc", "DS_Sql_Generic", sqlReaderStoredProcedureName="etl.usp_get_config"),
-        lookup("GetByExpression", "DS_Sql_Generic",
-               {"value": "@concat('SELECT * FROM ', pipeline().parameters.t)", "type": "Expression"}),
-        lookup("GetQuoted", "DS_Sql_Generic", "SELECT * FROM [etl].[o'brien]", True),
-    ])
-
-
-PIPELINES = {
-    "PL_Load_Sales": load_sales(),
-    "PL_Load_HR": load_hr(),
-    "PL_Simple_Low": pipeline("PL_Simple_Low", [copy("CopyOne", "DS_Blob_File", "DS_Sql_Table")]),
-    "PL_Medium": pipeline("PL_Medium", [
-        lookup("GetCount", "DS_Sql_Generic", "SELECT COUNT(*) AS n FROM dbo.orders", True),
-        act("IfAny", "IfCondition", [dep("GetCount")], tp={
-            "expression": {"value": "@greater(1,0)", "type": "Expression"},
-            "ifTrueActivities": [copy("CopyOrders", "DS_Blob_File", "DS_Sql_Table")], "ifFalseActivities": []}),
-    ]),
-    "PL_High_OnPrem": pipeline("PL_High_OnPrem", [copy("CopyFromOnPrem", "DS_OnPrem_Table", "DS_Blob_File")]),
-    "PL_Nested": nested(),
-    "PL_Parent": pipeline("PL_Parent", [
-        act("RunChild", "ExecutePipeline", tp={"pipeline": ref("PL_Simple_Low", "PipelineReference"),
-                                              "waitOnCompletion": True}),
-        act("RunDataFlow", "ExecuteDataFlow", [dep("RunChild")],
-            tp={"dataflow": ref("DF_One", "DataFlowReference")}),
-    ]),
-    "PL_Config": config_pipeline(),
-    "PL_MissingRefs": pipeline("PL_MissingRefs", [
-        act("CopyMissing", "Copy", inputs=[ref("DS_DoesNotExist")],
-            outputs=[{"referenceName": {"value": "@pipeline().parameters.ds", "type": "Expression"},
-                      "type": "DatasetReference"}]),
-        copy("CopyBadDep", "DS_MissingLS", "DS_Blob_File", [dep("NoSuchActivity")]),
-    ]),
-    "PL_Unknown_Type": pipeline("PL_Unknown_Type", [act("Fancy", "FancyNewActivity")]),
-    "PL_XSS": pipeline("PL_<script>alert(1)</script>", [act("Wait1", "Wait")]),
-}
-
-LINKED_SERVICES = {
-    "LS_Blob": {"type": "AzureBlobStorage", "typeProperties": {"connectionString": "DefaultEndpointsProtocol=https;"
-                                                                                  "AccountName=fixture;AccountKey=abc"}},
-    "LS_ADLS": {"type": "AzureBlobFS", "typeProperties": {"url": "https://fixture.dfs.core.windows.net"}},
-    "LS_AzSql": {"type": "AzureSqlDatabase", "typeProperties": {
-        "server": "fixture-sql.database.windows.net", "database": "etl_db", "userName": FIXTURE_USER,
-        "password": {"type": "SecureString", "value": FIXTURE_PASSWORD}}},
-    "LS_SqlOnPrem": {"type": "SqlServer", "connectVia": ref("IR_SelfHosted", "IntegrationRuntimeReference"),
-                     "typeProperties": {"connectionString": f"Data Source=onprem-sql01;Initial Catalog=etl_control;"
-                                                            f"User ID={FIXTURE_USER};Password={FIXTURE_PASSWORD}"}},
-    "LS_KV_Sql": {"type": "AzureSqlDatabase", "typeProperties": {"connectionString": {
-        "type": "AzureKeyVaultSecret", "store": ref("LS_KV", "LinkedServiceReference"), "secretName": "sql-cs"}}},
-    "LS_Weird": {"type": "MadeUpStore", "typeProperties": {}},
-    "LS_MissingIR": {"type": "Sftp", "connectVia": ref("IR_Missing", "IntegrationRuntimeReference"),
-                     "typeProperties": {"host": "sftp.example.invalid"}},
-    "LS_Rest": {"type": "RestService", "parameters": {"base": {"type": "String"}},
-                "typeProperties": {"url": "@{linkedService().base}"}},
-}
-
-DATASETS = {
-    "DS_Blob_File": ("DelimitedText", "LS_Blob", {"location": {"type": "AzureBlobStorageLocation"}}),
-    "DS_ADLS_File": ("DelimitedText", "LS_ADLS", {"location": {"type": "AzureBlobFSLocation"}}),
-    "DS_Sql_Table": ("AzureSqlTable", "LS_AzSql", {"schema": "stg", "table": "sales"}),
-    "DS_Sql_Generic": ("AzureSqlTable", "LS_AzSql", {}),
-    "DS_OnPrem_Table": ("SqlServerTable", "LS_SqlOnPrem", {"schema": "etl", "table": "watermark"}),
-    "DS_MissingLS": ("DelimitedText", "LS_DoesNotExist", {}),
-    "DS_KV": ("AzureSqlTable", "LS_KV_Sql", {"tableName": "etl.kv_table"}),
-}
-
-TRIGGERS = {
-    "TR_Daily": {"type": "ScheduleTrigger", "runtimeState": "Started",
-                 "pipelines": [{"pipelineReference": ref("PL_Load_Sales", "PipelineReference")},
-                               {"pipelineReference": ref("PL_Parent", "PipelineReference")}],
-                 "typeProperties": {"recurrence": {"frequency": "Day", "interval": 1,
-                                                   "startTime": "2024-01-01T02:00:00Z", "timeZone": "UTC",
-                                                   "schedule": {"hours": [2], "minutes": [0]}}}},
-    "TR_Blob": {"type": "BlobEventsTrigger", "runtimeState": "Stopped",
-                "pipelines": [{"pipelineReference": ref("PL_Config", "PipelineReference")}],
-                "typeProperties": {"blobPathBeginsWith": "/landing/blobs/in/", "blobPathEndsWith": ".csv",
-                                   "events": ["Microsoft.Storage.BlobCreated"]}},
-    "TR_Tumble": {"type": "TumblingWindowTrigger", "runtimeState": "Started",
-                  "pipeline": {"pipelineReference": ref("PL_Load_HR", "PipelineReference")},
-                  "typeProperties": {"frequency": "Hour", "interval": 6, "startTime": "2024-01-01T00:00:00Z",
-                                     "delay": "00:10:00", "maxConcurrency": 2}},
-}
-
-
-def write(path: Path, data: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+def pipelines() -> dict[str, dict]:
+    sales = load_pipeline("PL_Load_Sales", {"lookup": "GetTableList", "loop": "LoopTables", "copy": "CopyToStaging",
+                                            "merge": "MergeSales", "log": "LogSuccess", "alert": "SendAlert",
+                                            "proc1": "usp_merge_sales", "proc2": "usp_log"},
+                          "DS_Blob_File", "etl.config")
+    hr = load_pipeline("PL_Load_HR", {"lookup": "ReadCfg", "loop": "EachTable", "copy": "LandHR", "merge": "MergeHR",
+                                      "log": "AuditOk", "alert": "NotifyTeam", "proc1": "usp_hr_merge",
+                                      "proc2": "usp_hr_audit"},
+                       "DS_ADLS_File", "[etl].[hr_config]")
+    nested = {"name": "PL_Nested", "properties": {"folder": {"name": "Deep/Nest"}, "variables": {"v": {"type": "String"}},
+              "activities": [
+        {"name": "Outer", "type": "ForEach", "typeProperties": {"isSequential": True, "batchCount": 4,
+            "items": {"value": "@pipeline().parameters.x", "type": "Expression"}, "activities": [
+            {"name": "Cond", "type": "IfCondition", "typeProperties": {
+                "expression": {"value": "@true", "type": "Expression"},
+                "ifTrueActivities": [{"name": "Repeat", "type": "Until", "typeProperties": {
+                    "expression": {"value": "@true", "type": "Expression"},
+                    "activities": [simple("Pause", "Wait")]}}],
+                "ifFalseActivities": [simple("SetIt", "SetVariable", state="Inactive")]}}]}},
+        {"name": "Route", "type": "Switch", "typeProperties": {
+            "on": {"value": "@pipeline().parameters.mode", "type": "Expression"},
+            "cases": [{"value": "A", "activities": [copy("CaseCopy", "DS_Blob_File", "DS_Sql_Table")]},
+                      {"value": "B", "activities": [simple("CaseWait", "Wait")]}],
+            "defaultActivities": [simple("Boom", "Fail", state="Inactive", onInactiveMarkAs="Skipped")]}},
+    ]}}
+    simple_pl = {"name": "PL_Simple", "properties": {"activities": [
+        simple("Meta", "GetMetadata", typeProperties={"dataset": ref("DS_Blob_File")}),
+        simple("Remove", "Delete", [dep("Meta")], typeProperties={"dataset": ref("DS_Blob_File")}),
+        simple("Check", "Validation", [dep("Remove")], typeProperties={"dataset": ref("DS_Blob_File")}),
+        simple("RunScript", "Script", [dep("Check")], linkedServiceName=ref("LS_AzSql", "LinkedServiceReference")),
+        simple("Missing", "Lookup", typeProperties={"dataset": ref("DS_DoesNotExist"), "source": {}}),
+        simple("NoLs", "Lookup", typeProperties={"dataset": ref("DS_MissingLS"), "source": {}}),
+    ]}}
+    parent = {"name": "PL_Parent", "properties": {"activities": [
+        simple("RunSales", "ExecutePipeline", typeProperties={"pipeline": ref("PL_Load_Sales", "PipelineReference"),
+                                                              "waitOnCompletion": False}),
+        simple("RunGhost", "ExecutePipeline", typeProperties={"pipeline": ref("PL_Ghost", "PipelineReference")}),
+    ]}}
+    onprem = {"name": "PL_OnPrem", "properties": {"activities": [
+        copy("FromErp", "DS_OnPrem_Table", "DS_Blob_File"),
+        simple("Transform", "ExecuteDataFlow", [dep("FromErp")],
+               typeProperties={"dataflow": ref("DF_One", "DataFlowReference")}),
+    ]}}
+    config = {"name": "PL_Config", "properties": {"activities": [
+        lookup("LkpWatermark", "DS_Sql_Generic",
+               "WITH x AS (SELECT * FROM etl.src) SELECT * FROM x JOIN dbo.watermark w ON 1=1 "
+               "JOIN (SELECT 1 AS a) s ON 1=1"),
+        lookup("LkpProc", "DS_Sql_Generic", proc="etl.usp_get_config"),
+        lookup("LkpTable", "DS_Sql_Table", first_row_only=False),
+        lookup("LkpExpr", "DS_Sql_Generic", {"value": "@concat('SELECT * FROM ', pipeline().parameters.t)",
+                                             "type": "Expression"}),
+        lookup("LkpKV", "DS_KV", "SELECT * FROM dbo.kv_table"),
+        lookup("LkpQuote", "DS_Sql_Generic", "SELECT * FROM dbo.[o'brien]"),
+        lookup("LkpOnPrem", "DS_OnPrem_Table", "SELECT * FROM cfg.jobs"),
+    ]}}
+    cycle = {"name": "PL_Cycle", "properties": {"activities": [
+        simple("A", "Wait", [dep("B")]), simple("B", "Wait", [dep("A")]), simple("C", "Wait", [dep("Nope")]),
+    ]}}
+    script = {"name": "PL_<script>alert(1)</script>", "properties": {"activities": [
+        simple("Fancy", "FancyNewActivity"),
+        copy("ToWeird", "DS_Blob_File", "DS_Weird"),
+        simple("Callout", "WebActivity", linkedServiceName=ref("LS_Rest", "LinkedServiceReference")),
+    ]}}
+    empty = {"name": "PL_Empty", "properties": {"activities": []}}
+    return {"PL_Load_Sales": sales, "PL_Load_HR": hr, "PL_Nested": nested, "PL_Simple": simple_pl,
+            "PL_Parent": parent, "PL_OnPrem": onprem, "PL_Config": config, "PL_Cycle": cycle,
+            "PL_Script": script, "PL_Empty": empty}
 
 
 def main() -> None:
-    for d in (REPO, META):
-        if d.exists():
-            shutil.rmtree(d)
-    for fname, data in PIPELINES.items():
-        write(REPO / "pipeline" / f"{fname}.json", data)
-    (REPO / "pipeline" / "broken.json").write_text("{ this is not valid json", encoding="utf-8")
-    (REPO / "pipeline" / "notes.txt").write_text("not a JSON file; must be ignored", encoding="utf-8")
-    for name, props in LINKED_SERVICES.items():
-        write(REPO / "linkedService" / f"{name}.json", {"name": name, "properties": props})
-    for name, (dtype, ls, tp) in DATASETS.items():
-        write(REPO / "dataset" / f"{name}.json", {"name": name, "properties": {
-            "type": dtype, "linkedServiceName": ref(ls, "LinkedServiceReference"), "typeProperties": tp}})
-    for name, ttype in (("IR_SelfHosted", "SelfHosted"), ("IR_Managed", "Managed")):
-        write(REPO / "integrationRuntime" / f"{name}.json", {"name": name, "properties": {"type": ttype}})
-    for name, props in TRIGGERS.items():
-        write(REPO / "trigger" / f"{name}.json", {"name": name, "properties": props})
-    write(REPO / "dataflow" / "DF_One.json", {"name": "DF_One", "properties": {
-        "type": "MappingDataFlow", "typeProperties": {"sources": [{"name": "src"}], "sinks": [{"name": "snk"}],
-                                                      "transformations": [{"name": "t1"}, {"name": "t2"}]}}})
+    files: dict[str, dict] = {}
+    for n, p in pipelines().items():
+        files[f"pipeline/{n}.json"] = p
+    ds = {"DS_Sql_Table": ("AzureSqlTable", "LS_AzSql", {"schema": "etl", "table": "config"}),
+          "DS_Sql_Generic": ("AzureSqlTable", "LS_AzSql", {}),
+          "DS_Blob_File": ("DelimitedText", "LS_Blob", {}), "DS_ADLS_File": ("DelimitedText", "LS_ADLS", {}),
+          "DS_OnPrem_Table": ("SqlServerTable", "LS_OnPrem_Sql", {"tableName": "[cfg].[jobs]"}),
+          "DS_MissingLS": ("AzureSqlTable", "LS_Nope", {}), "DS_KV": ("AzureSqlTable", "LS_KV_Sql", {}),
+          "DS_Rest": ("RestResource", "LS_Rest", {}), "DS_Weird": ("Binary", "LS_Weird", {})}
+    for n, (t, ls, tp) in ds.items():
+        props = {"type": t, "linkedServiceName": ref(ls, "LinkedServiceReference"), "typeProperties": tp}
+        if n == "DS_Sql_Generic":
+            props["parameters"] = {"tbl": {"type": "string"}}
+        files[f"dataset/{n}.json"] = {"name": n, "properties": props}
+    cs = (f"Data Source=tcp:fixture-sql.database.windows.net,1433;Initial Catalog=etl_db;User ID={FIXTURE_USER};"
+          f"Password={FIXTURE_PASSWORD};")
+    lss = {
+        "LS_AzSql": {"type": "AzureSqlDatabase", "typeProperties": {"connectionString": cs}},
+        "LS_Blob": {"type": "AzureBlobStorage", "typeProperties": {"connectionString": "DefaultEndpointsProtocol=https"}},
+        "LS_ADLS": {"type": "AzureBlobFS", "connectVia": ref("IR_Managed", "IntegrationRuntimeReference"),
+                    "typeProperties": {"url": "about:blank"}},
+        "LS_OnPrem_Sql": {"type": "SqlServer", "connectVia": ref("IR_SelfHosted", "IntegrationRuntimeReference"),
+                          "typeProperties": {"server": "onprem-sql01", "database": "erp", "userName": FIXTURE_USER,
+                                             "password": {"type": "AzureKeyVaultSecret", "secretName": "pw",
+                                                          "store": ref("LS_KV", "LinkedServiceReference")}}},
+        "LS_KV_Sql": {"type": "AzureSqlDatabase", "typeProperties": {"connectionString": {
+            "type": "AzureKeyVaultSecret", "secretName": "cs", "store": ref("LS_KV", "LinkedServiceReference")}}},
+        "LS_Rest": {"type": "RestService", "connectVia": ref("IR_Missing", "IntegrationRuntimeReference"),
+                    "parameters": {"base": {"type": "String"}}, "typeProperties": {}},
+        "LS_Weird": {"type": "SomeNewStore", "typeProperties": {}},
+    }
+    for n, p in lss.items():
+        files[f"linkedService/{n}.json"] = {"name": n, "properties": p}
+    files["integrationRuntime/IR_SelfHosted.json"] = {"name": "IR_SelfHosted", "properties": {"type": "SelfHosted"}}
+    files["integrationRuntime/IR_Managed.json"] = {"name": "IR_Managed", "properties": {"type": "Managed"}}
+    files["trigger/TR_Daily.json"] = {"name": "TR_Daily", "properties": {
+        "type": "ScheduleTrigger", "runtimeState": "Started",
+        "pipelines": [{"pipelineReference": ref("PL_Simple", "PipelineReference")},
+                      {"pipelineReference": ref("PL_Load_HR", "PipelineReference")}],
+        "typeProperties": {"recurrence": {"frequency": "Day", "interval": 1, "startTime": "2024-01-01T02:00:00",
+                                          "timeZone": "UTC", "schedule": {"hours": [2], "minutes": [0]}}}}}
+    files["trigger/TR_Tumble.json"] = {"name": "TR_Tumble", "properties": {
+        "type": "TumblingWindowTrigger", "runtimeState": "Stopped",
+        "pipeline": {"pipelineReference": ref("PL_OnPrem", "PipelineReference")},
+        "typeProperties": {"frequency": "Hour", "interval": 6, "startTime": "2024-01-01T00:00:00Z", "delay": "00:00:00",
+                           "maxConcurrency": 1}}}
+    files["trigger/TR_Blob.json"] = {"name": "TR_Blob", "properties": {
+        "type": "BlobEventsTrigger", "runtimeState": "Started",
+        "pipelines": [{"pipelineReference": ref("PL_Config", "PipelineReference")}],
+        "typeProperties": {"blobPathBeginsWith": "/in/blobs/", "blobPathEndsWith": ".csv",
+                           "events": ["Microsoft.Storage.BlobCreated"]}}}
+    files["dataflow/DF_One.json"] = {"name": "DF_One", "properties": {"type": "MappingDataFlow", "typeProperties": {
+        "sources": [{"name": "s"}], "sinks": [{"name": "k"}], "transformations": [{"name": "a"}, {"name": "b"}]}}}
+    for rel, obj in files.items():
+        p = REPO / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+    (REPO / "pipeline" / "broken.json").write_text("{ this is not json", encoding="utf-8")
+    (REPO / "pipeline" / "notes.txt").write_text("ignore me", encoding="utf-8")
 
-    # Metadata returned by the "DBA" for fixture-sql / etl_db (etl.watermark intentionally missing).
-    META.mkdir(parents=True)
-    p = "fixture-sql.database.windows.net__etl_db"
-    cols = ("TABLE_SCHEMA,TABLE_NAME,COLUMN_NAME,ORDINAL_POSITION,DATA_TYPE,CHARACTER_MAXIMUM_LENGTH,"
-            "NUMERIC_PRECISION,NUMERIC_SCALE,DATETIME_PRECISION,IS_NULLABLE,COLUMN_DEFAULT,IS_IDENTITY,"
-            "IDENT_SEED,IDENT_INCR\n"
-            "etl,config,id,1,int,,10,0,,NO,,1,1,1\n"
-            "etl,config,table_name,2,nvarchar,-1,,,,NO,,0,,\n"
-            "etl,config,api_token,3,varchar,100,,,,YES,,0,,\n"
-            "etl,config,load_flag,4,bit,,,,,NO,((1)),0,,\n"
-            "etl,config,amount,5,decimal,,18,2,,YES,,0,,\n"
-            "etl,config,updated_at,6,datetime2,,,,7,YES,(sysutcdatetime()),0,,\n")
-    (META / f"{p}__columns.csv").write_text(cols, encoding="utf-8")
-    (META / f"{p}__primary_keys.csv").write_text(
+    META.mkdir(parents=True, exist_ok=True)
+    pre = "fixture-sql.database.windows.net__etl_db"
+    (META / f"{pre}__columns.csv").write_text(
+        "TABLE_SCHEMA,TABLE_NAME,COLUMN_NAME,ORDINAL_POSITION,DATA_TYPE,CHARACTER_MAXIMUM_LENGTH,NUMERIC_PRECISION,"
+        "NUMERIC_SCALE,DATETIME_PRECISION,IS_NULLABLE,COLUMN_DEFAULT,IS_IDENTITY,IDENT_SEED,IDENT_INCR\n"
+        "etl,config,id,1,int,,10,0,,NO,,1,1,1\n"
+        "etl,config,table_name,2,nvarchar,128,,,,NO,,0,,\n"
+        "etl,config,api_password,3,nvarchar,-1,,,,YES,,0,,\n"
+        "etl,config,amount,4,decimal,,18,2,,YES,((0)),0,,\n"
+        "etl,config,is_active,5,bit,,,,,NO,((1)),0,,\n"
+        "dbo,watermark,last_value,1,datetime2,,,,7,YES,,0,,\n", encoding="utf-8")
+    (META / f"{pre}__primary_keys.csv").write_text(
         "TABLE_SCHEMA,TABLE_NAME,COLUMN_NAME,ORDINAL_POSITION\netl,config,id,1\n", encoding="utf-8")
-    (META / f"{p}__row_counts.csv").write_text(
-        "TABLE_SCHEMA,TABLE_NAME,ROW_COUNT\netl,config,10\n", encoding="utf-8")
+    (META / f"{pre}__row_counts.csv").write_text(
+        "TABLE_SCHEMA,TABLE_NAME,ROW_COUNT\netl,config,3\ndbo,watermark,1\n", encoding="utf-8")
     (META / "etl_db.etl.config.csv").write_text(
-        "id,table_name,api_token,load_flag\n1,sales," + FIXTURE_DATA_VALUE + ",1\n2,hr,tok2,1\n", encoding="utf-8")
+        "id,table_name,api_password,amount,is_active\n"
+        f"1,customers,{DATA_SECRET},1.00,1\n2,orders,x,2.00,1\n3,items,y,3.00,0\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

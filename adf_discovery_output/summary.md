@@ -2,9 +2,9 @@
 
 ## 1. Scan details
 
-- Input path: `/snowflake/stages/user__public__adf_pipelines_`
-- Scan timestamp: 2026-11-26 12:00:44 UTC
-- Agent version: 1.0.0
+- Input path: .
+- Scan timestamp: 2026-11-30 08:47:13
+- Agent version: 2.0.0
 
 ## 2. Totals
 
@@ -12,14 +12,14 @@
 |---|---|
 | Pipelines | 58 |
 | Activities (top-level) | 96 |
-| Activities (total, including nested) | 123 |
+| Activities (total) | 123 |
 | Datasets | 40 |
 | Linked services | 10 |
 | Integration runtimes | 0 |
 | Triggers | 3 |
 | Data flows | 2 |
 
-### Key indicators
+### Key metrics
 
 | KPI | Value |
 |---|---|
@@ -28,7 +28,7 @@
 | Linked services | 10 |
 | Triggers | 3 |
 | Distinct patterns | 24 |
-| Top 10 pattern coverage (%) | 76% |
+| Top 10 pattern coverage (%) | 75.7 |
 | On-prem pipelines | 0 |
 | Possibly unused pipelines | 49 |
 
@@ -37,9 +37,9 @@
 1. The factory contains 58 pipelines and 123 activities, which reduce to 24 distinct structural patterns.
 2. The 10 most common patterns cover 76% of pipelines, which indicates strong potential for pattern-based automated conversion.
 3. 49 pipelines are neither triggered nor called by other pipelines and may be unused; confirming these could reduce migration scope.
-4. 4 pipelines (7%) are rated High complexity, mainly due to data flow activities and deep nesting.
+4. 4 pipelines (7%) are rated High complexity, mainly due to ExecuteDataFlow activities and deeply nested containers.
 5. 3 triggers are stopped in ADF and 1 is event-based; both need confirmation of the intended schedule in the target.
-6. The scan raised 6 warnings, mostly config tables that could not be identified; see the Warnings section.
+6. The scan raised 1 warning, mostly related to linkedService objects; see the Warnings section.
 
 ## 3. Activity types
 
@@ -66,41 +66,85 @@
 
 ## 5. On-prem usage
 
-0 pipelines (0%) use on-prem sources.
+0 pipelines (0.0%) use on-prem sources.
 
 
 ## 6. Pipelines without triggers
 
-- Pipelines without a trigger: 54
-- Of these, called by another pipeline: 5
+- Without a trigger: 54
+- Called by another pipeline: 5
 - Neither triggered nor called (possibly unused): 49
+
+  - PL_Copy_3_tables
+  - PL_Copy_Customer
+  - PL_Copy_Customer_JSON_To_Folder
+  - PL_Copy_Customer_To_CSV_Pipe
+  - PL_Copy_Customer_To_JSON
+  - PL_Copy_ProductTable_To_CSV
+  - PL_DS_SCD_Type-2
+  - PL_Dataflow_Eexcution
+  - PL_Date-Example-folder
+  - PL_Date_Example
+  - PL_Date_Wise_Folder
+  - PL_Exceute_PL1_PL2_PL3
+  - PL_ForEach
+  - PL_ForEach_Example_3
+  - PL_ForEach_Example_copy_Customer_Address
+  - PL_Foreach_Example
+  - PL_Foreach_Example_2
+  - PL_Get-Metadata
+  - PL_Get-Metadata-Example_2
+  - PL_Get_File_Existance_and_Copy
+  - PL_Get_Metadata_2
+  - PL_If-example
+  - PL_If_Example
+  - PL_Increamental_Pipeline_using_HW_Table
+  - PL_Increamental_Pipeline_with_Variable
+  - PL_Ingest_CustomerAdress_SQLDB_ADLS
+  - PL_Ingest_CustomerAdress_SQLDB_ADLS_2
+  - PL_Ingest_Product_Sqldb_to_ADLS
+  - PL_Ingest_Product_Sqldb_to_ADLS_2
+  - PL_Ingestion_Customer_JOIN_ADLS
+  - PL_Ingestion_Customer_SQLDB_ADLS
+  - PL_Ingestion_Customer_SQLDB_ADLS_Folder
+  - PL_Ingestion_Product_Addres_To_JSON
+  - PL_Ingestion_Product_To_JSON
+  - PL_Ingestion_Product_To_JSON_copy1
+  - PL_Ingestion_customer_table
+  - PL_Lookup_Threshold_value_and_Copy
+  - PL_Lookup_and_Foreach
+  - PL_Lookup_and_Foreach_Example
+  - PL_MergeCSV
+  - PL_NestedIf
+  - PL_NestedIf-example
+  - PL_Rest_API_Pagination
+  - PL_Rest_Api
+  - PL_Rest_Api_India
+  - PL_SCD_Type-1
+  - PL_SFTP_Server
+  - PL_Without_Foreach_Example
+  - PL_ingestion_customer_table_2
 
 ## Complexity distribution
 
-| Complexity | Pipelines | % of pipelines |
+| Complexity | Pipelines | Percent |
 |---|---|---|
-| Low | 31 | 53% |
-| Medium | 23 | 40% |
-| High | 4 | 7% |
+| Low | 31 | 53.4% |
+| Medium | 23 | 39.7% |
+| High | 4 | 6.9% |
 
 ## 7. Pipeline call chains
 
-- PL_Exceute_PL1_PL2_PL3
-  - PL_1_Customer
-  - PL_2_Product
-  - PL_3_Address
-- PL_Ingestion_Product_Addres_To_JSON
-  - PL_Ingestion_Product_Addres_To_JSON_Child
-- PL_NestedIf
-  - PL_Child_Pipeline_NestedIf
-- PL_NestedIf-example
-  - PL_Child-Pipeline-NestedIf-example
+- PL_Exceute_PL1_PL2_PL3 -> PL_1_Customer, PL_2_Product, PL_3_Address
+- PL_Ingestion_Product_Addres_To_JSON -> PL_Ingestion_Product_Addres_To_JSON_Child
+- PL_NestedIf -> PL_Child_Pipeline_NestedIf
+- PL_NestedIf-example -> PL_Child-Pipeline-NestedIf-example
 
 ## 8. Fingerprint overview
 
 - Distinct fingerprints: 24
-- Top 10 pattern coverage: 76% of pipelines
-- Fingerprints used by only one pipeline: 14
+- Top 10 coverage: 75.7% of pipelines
+- Fingerprints shared by only one pipeline: 14
 
 | Rank | Fingerprint | Pipelines |
 |---|---|---|
@@ -118,8 +162,8 @@
 ## 9. Config tables
 
 - Config tables found: 7
+- Pipelines depending on a config table: 19
 - Tables with sensitive columns: 0
-- Pipelines that depend on a config table: 19
 - Metadata request generated: yes
 
 | Role | Tables |
@@ -128,18 +172,11 @@
 | loop_driver | 1 |
 | other | 1 |
 
-| DDL status | Tables |
+| ddl_status | Tables |
 |---|---|
 | PENDING_METADATA | 6 |
 | UNSUPPORTED_SOURCE_TYPE | 1 |
 
 ## 10. Warnings
 
-Total warnings: 6. See `warnings.csv` for details.
-
-## Appendix: most common High complexity reasons
-
-| Reason | Pipelines |
-|---|---|
-| complex_activity:ExecuteDataFlow (data flow activities) | 2 |
-| deep_nesting (deep nesting) | 2 |
+Total warnings: 1. See `warnings.csv` for details.

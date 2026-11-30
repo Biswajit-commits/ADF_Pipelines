@@ -1,117 +1,21 @@
 {
   "name": "PL_Load_HR",
   "properties": {
+    "parameters": {
+      "p_env": {
+        "type": "string",
+        "defaultValue": "dev"
+      }
+    },
     "activities": [
       {
-        "name": "NotifyFailure",
-        "type": "WebActivity",
-        "dependsOn": [
-          {
-            "activity": "UpsertEmployees",
-            "dependencyConditions": [
-              "Failed"
-            ]
-          }
-        ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
-        "typeProperties": {
-          "url": "https://example.invalid/alert",
-          "method": "POST"
-        }
-      },
-      {
-        "name": "UpsertEmployees",
-        "type": "SqlServerStoredProcedure",
-        "dependsOn": [
-          {
-            "activity": "ForEachFile",
-            "dependencyConditions": [
-              "Succeeded"
-            ]
-          }
-        ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
-        "typeProperties": {
-          "storedProcedureName": "hr.usp_upsert_employees"
-        },
-        "linkedServiceName": {
-          "referenceName": "LS_AzSql",
-          "type": "LinkedServiceReference"
-        }
-      },
-      {
-        "name": "ForEachFile",
-        "type": "ForEach",
-        "dependsOn": [
-          {
-            "activity": "ListHrFiles",
-            "dependencyConditions": [
-              "Succeeded"
-            ]
-          }
-        ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
-        "typeProperties": {
-          "items": {
-            "value": "@activity('ListHrFiles').output.value",
-            "type": "Expression"
-          },
-          "isSequential": false,
-          "batchCount": 4,
-          "activities": [
-            {
-              "name": "CopyHrFile",
-              "type": "Copy",
-              "dependsOn": [],
-              "policy": {
-                "timeout": "0.12:00:00",
-                "retry": 0
-              },
-              "typeProperties": {
-                "source": {
-                  "type": "DelimitedTextSource"
-                },
-                "sink": {
-                  "type": "AzureSqlSink"
-                }
-              },
-              "inputs": [
-                {
-                  "referenceName": "DS_ADLS_File",
-                  "type": "DatasetReference"
-                }
-              ],
-              "outputs": [
-                {
-                  "referenceName": "DS_Sql_Table",
-                  "type": "DatasetReference"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "name": "ListHrFiles",
+        "name": "ReadCfg",
         "type": "Lookup",
         "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
           "source": {
             "type": "AzureSqlSource",
-            "sqlReaderQuery": "SELECT file_name FROM hr.file_list WHERE active = 1"
+            "sqlReaderQuery": "SELECT * FROM [etl].[hr_config]"
           },
           "dataset": {
             "referenceName": "DS_Sql_Generic",
@@ -121,38 +25,105 @@
         }
       },
       {
-        "name": "WriteAudit",
-        "type": "SqlServerStoredProcedure",
+        "name": "EachTable",
+        "type": "ForEach",
         "dependsOn": [
           {
-            "activity": "UpsertEmployees",
+            "activity": "ReadCfg",
             "dependencyConditions": [
               "Succeeded"
             ]
           }
         ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
-          "storedProcedureName": "hr.usp_audit"
-        },
+          "isSequential": false,
+          "items": {
+            "value": "@activity('ReadCfg').output.value",
+            "type": "Expression"
+          },
+          "activities": [
+            {
+              "name": "LandHR",
+              "type": "Copy",
+              "dependsOn": [],
+              "inputs": [
+                {
+                  "referenceName": "DS_ADLS_File",
+                  "type": "DatasetReference"
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "DS_Sql_Generic",
+                  "type": "DatasetReference"
+                }
+              ],
+              "typeProperties": {
+                "source": {
+                  "type": "DelimitedTextSource"
+                },
+                "sink": {
+                  "type": "AzureSqlSink"
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "MergeHR",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "EachTable",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
         "linkedServiceName": {
           "referenceName": "LS_AzSql",
           "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "storedProcedureName": "usp_hr_merge"
+        }
+      },
+      {
+        "name": "AuditOk",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "MergeHR",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "linkedServiceName": {
+          "referenceName": "LS_AzSql",
+          "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "storedProcedureName": "usp_hr_audit"
+        }
+      },
+      {
+        "name": "NotifyTeam",
+        "type": "WebActivity",
+        "dependsOn": [
+          {
+            "activity": "MergeHR",
+            "dependencyConditions": [
+              "Failed"
+            ]
+          }
+        ],
+        "typeProperties": {
+          "url": "about:blank",
+          "method": "POST"
         }
       }
-    ],
-    "parameters": {
-      "region": {
-        "type": "String",
-        "defaultValue": "EU"
-      }
-    },
-    "variables": {},
-    "folder": {
-      "name": "HR"
-    }
+    ]
   }
 }

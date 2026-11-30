@@ -3,106 +3,24 @@
   "properties": {
     "activities": [
       {
-        "name": "GetConfig",
+        "name": "LkpWatermark",
         "type": "Lookup",
         "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
           "source": {
             "type": "AzureSqlSource",
-            "sqlReaderQuery": "WITH recent AS (SELECT * FROM etl.load_log) SELECT c.* FROM etl.config c JOIN [etl].[watermark] w ON w.id = c.id JOIN recent r ON r.id = c.id"
+            "sqlReaderQuery": "WITH x AS (SELECT * FROM etl.src) SELECT * FROM x JOIN dbo.watermark w ON 1=1 JOIN (SELECT 1 AS a) s ON 1=1"
           },
           "dataset": {
             "referenceName": "DS_Sql_Generic",
             "type": "DatasetReference"
-          },
-          "firstRowOnly": false
-        }
-      },
-      {
-        "name": "RunEach",
-        "type": "ForEach",
-        "dependsOn": [
-          {
-            "activity": "GetConfig",
-            "dependencyConditions": [
-              "Succeeded"
-            ]
-          }
-        ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
-        "typeProperties": {
-          "items": {
-            "value": "@activity('GetConfig').output.value",
-            "type": "Expression"
-          },
-          "isSequential": false,
-          "batchCount": 4,
-          "activities": [
-            {
-              "name": "CopyEach",
-              "type": "Copy",
-              "dependsOn": [],
-              "policy": {
-                "timeout": "0.12:00:00",
-                "retry": 0
-              },
-              "typeProperties": {
-                "source": {
-                  "type": "DelimitedTextSource"
-                },
-                "sink": {
-                  "type": "AzureSqlSink"
-                }
-              },
-              "inputs": [
-                {
-                  "referenceName": "DS_Blob_File",
-                  "type": "DatasetReference"
-                }
-              ],
-              "outputs": [
-                {
-                  "referenceName": "DS_Sql_Table",
-                  "type": "DatasetReference"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "name": "GetOnPremWatermark",
-        "type": "Lookup",
-        "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
-        "typeProperties": {
-          "source": {
-            "type": "AzureSqlSource"
-          },
-          "dataset": {
-            "referenceName": "DS_OnPrem_Table",
-            "type": "DatasetReference"
           }
         }
       },
       {
-        "name": "GetByProc",
+        "name": "LkpProc",
         "type": "Lookup",
         "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
           "source": {
             "type": "AzureSqlSource",
@@ -115,13 +33,24 @@
         }
       },
       {
-        "name": "GetByExpression",
+        "name": "LkpTable",
         "type": "Lookup",
         "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource"
+          },
+          "dataset": {
+            "referenceName": "DS_Sql_Table",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": false
+        }
+      },
+      {
+        "name": "LkpExpr",
+        "type": "Lookup",
+        "dependsOn": [],
         "typeProperties": {
           "source": {
             "type": "AzureSqlSource",
@@ -137,27 +66,50 @@
         }
       },
       {
-        "name": "GetQuoted",
+        "name": "LkpKV",
         "type": "Lookup",
         "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
           "source": {
             "type": "AzureSqlSource",
-            "sqlReaderQuery": "SELECT * FROM [etl].[o'brien]"
+            "sqlReaderQuery": "SELECT * FROM dbo.kv_table"
+          },
+          "dataset": {
+            "referenceName": "DS_KV",
+            "type": "DatasetReference"
+          }
+        }
+      },
+      {
+        "name": "LkpQuote",
+        "type": "Lookup",
+        "dependsOn": [],
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT * FROM dbo.[o'brien]"
           },
           "dataset": {
             "referenceName": "DS_Sql_Generic",
             "type": "DatasetReference"
+          }
+        }
+      },
+      {
+        "name": "LkpOnPrem",
+        "type": "Lookup",
+        "dependsOn": [],
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT * FROM cfg.jobs"
           },
-          "firstRowOnly": true
+          "dataset": {
+            "referenceName": "DS_OnPrem_Table",
+            "type": "DatasetReference"
+          }
         }
       }
-    ],
-    "parameters": {},
-    "variables": {}
+    ]
   }
 }

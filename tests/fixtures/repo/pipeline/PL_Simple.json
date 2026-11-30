@@ -1,0 +1,95 @@
+{
+  "name": "PL_Simple",
+  "properties": {
+    "activities": [
+      {
+        "name": "Meta",
+        "type": "GetMetadata",
+        "dependsOn": [],
+        "typeProperties": {
+          "dataset": {
+            "referenceName": "DS_Blob_File",
+            "type": "DatasetReference"
+          }
+        }
+      },
+      {
+        "name": "Remove",
+        "type": "Delete",
+        "dependsOn": [
+          {
+            "activity": "Meta",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {
+          "dataset": {
+            "referenceName": "DS_Blob_File",
+            "type": "DatasetReference"
+          }
+        }
+      },
+      {
+        "name": "Check",
+        "type": "Validation",
+        "dependsOn": [
+          {
+            "activity": "Remove",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {
+          "dataset": {
+            "referenceName": "DS_Blob_File",
+            "type": "DatasetReference"
+          }
+        }
+      },
+      {
+        "name": "RunScript",
+        "type": "Script",
+        "dependsOn": [
+          {
+            "activity": "Check",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {},
+        "linkedServiceName": {
+          "referenceName": "LS_AzSql",
+          "type": "LinkedServiceReference"
+        }
+      },
+      {
+        "name": "Missing",
+        "type": "Lookup",
+        "dependsOn": [],
+        "typeProperties": {
+          "dataset": {
+            "referenceName": "DS_DoesNotExist",
+            "type": "DatasetReference"
+          },
+          "source": {}
+        }
+      },
+      {
+        "name": "NoLs",
+        "type": "Lookup",
+        "dependsOn": [],
+        "typeProperties": {
+          "dataset": {
+            "referenceName": "DS_MissingLS",
+            "type": "DatasetReference"
+          },
+          "source": {}
+        }
+      }
+    ]
+  }
+}

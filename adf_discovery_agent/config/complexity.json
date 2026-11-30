@@ -1,20 +1,32 @@
 {
   "high": {
-    "deep_nesting_min_depth": 2,
-    "many_activities_above": 25,
     "complex_activity_types": [
-      "ExecuteDataFlow", "ExecuteWranglingDataflow", "ExecuteSSISPackage", "DataLakeAnalyticsU-SQL",
-      "DatabricksNotebook", "DatabricksSparkJar", "DatabricksSparkPython",
-      "HDInsightHive", "HDInsightPig", "HDInsightMapReduce", "HDInsightSpark", "HDInsightStreaming",
-      "SynapseNotebook", "SparkJob", "Custom", "AzureMLExecutePipeline", "AzureMLBatchExecution"
+      "ExecuteDataFlow",
+      "ExecuteWranglingDataflow",
+      "ExecuteSSISPackage",
+      "DataLakeAnalyticsU-SQL",
+      "SynapseNotebook",
+      "SparkJob",
+      "Custom",
+      "AzureMLExecutePipeline",
+      "AzureMLBatchExecution"
     ],
-    "complex_activity_prefixes": ["Databricks", "HDInsight", "AzureML"],
-    "other_label_is_complex": true
+    "complex_activity_type_prefixes": [
+      "Databricks",
+      "HDInsight"
+    ],
+    "other_label_is_complex": true,
+    "min_nesting_depth": 2,
+    "activity_count_greater_than": 25
   },
   "medium": {
-    "moderate_activities_min": 8,
-    "moderate_activities_max": 25,
-    "container_depth": 1,
-    "external_call_types": ["WebActivity", "WebHook", "AzureFunctionActivity"]
+    "min_activity_count": 8,
+    "max_activity_count": 25,
+    "nesting_depth": 1,
+    "external_call_types": [
+      "WebActivity",
+      "WebHook",
+      "AzureFunctionActivity"
+    ]
   }
 }

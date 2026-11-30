@@ -2,8 +2,12 @@
   "name": "LS_ADLS",
   "properties": {
     "type": "AzureBlobFS",
+    "connectVia": {
+      "referenceName": "IR_Managed",
+      "type": "IntegrationRuntimeReference"
+    },
     "typeProperties": {
-      "url": "https://fixture.dfs.core.windows.net"
+      "url": "about:blank"
     }
   }
 }

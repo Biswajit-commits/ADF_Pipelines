@@ -1,19 +1,21 @@
 {
   "name": "PL_Load_Sales",
   "properties": {
+    "parameters": {
+      "p_env": {
+        "type": "string",
+        "defaultValue": "dev"
+      }
+    },
     "activities": [
       {
         "name": "GetTableList",
         "type": "Lookup",
         "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
           "source": {
             "type": "AzureSqlSource",
-            "sqlReaderQuery": "SELECT table_name FROM etl.sales_tables"
+            "sqlReaderQuery": "SELECT * FROM etl.config"
           },
           "dataset": {
             "referenceName": "DS_Sql_Generic",
@@ -33,34 +35,17 @@
             ]
           }
         ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
+          "isSequential": false,
           "items": {
             "value": "@activity('GetTableList').output.value",
             "type": "Expression"
           },
-          "isSequential": false,
-          "batchCount": 4,
           "activities": [
             {
               "name": "CopyToStaging",
               "type": "Copy",
               "dependsOn": [],
-              "policy": {
-                "timeout": "0.12:00:00",
-                "retry": 0
-              },
-              "typeProperties": {
-                "source": {
-                  "type": "DelimitedTextSource"
-                },
-                "sink": {
-                  "type": "AzureSqlSink"
-                }
-              },
               "inputs": [
                 {
                   "referenceName": "DS_Blob_File",
@@ -69,10 +54,18 @@
               ],
               "outputs": [
                 {
-                  "referenceName": "DS_Sql_Table",
+                  "referenceName": "DS_Sql_Generic",
                   "type": "DatasetReference"
                 }
-              ]
+              ],
+              "typeProperties": {
+                "source": {
+                  "type": "DelimitedTextSource"
+                },
+                "sink": {
+                  "type": "AzureSqlSink"
+                }
+              }
             }
           ]
         }
@@ -88,16 +81,12 @@
             ]
           }
         ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
-        "typeProperties": {
-          "storedProcedureName": "etl.usp_merge_sales"
-        },
         "linkedServiceName": {
           "referenceName": "LS_AzSql",
           "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "storedProcedureName": "usp_merge_sales"
         }
       },
       {
@@ -111,16 +100,12 @@
             ]
           }
         ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
-        "typeProperties": {
-          "storedProcedureName": "etl.usp_log_success"
-        },
         "linkedServiceName": {
           "referenceName": "LS_AzSql",
           "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "storedProcedureName": "usp_log"
         }
       },
       {
@@ -134,25 +119,11 @@
             ]
           }
         ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
-          "url": "https://example.invalid/alert",
+          "url": "about:blank",
           "method": "POST"
         }
       }
-    ],
-    "parameters": {
-      "run_date": {
-        "type": "String",
-        "defaultValue": "2024-01-01"
-      }
-    },
-    "variables": {},
-    "folder": {
-      "name": "Sales"
-    }
+    ]
   }
 }

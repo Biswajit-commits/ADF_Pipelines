@@ -1,143 +1,49 @@
 {
   "name": "PL_Nested",
   "properties": {
+    "folder": {
+      "name": "Deep/Nest"
+    },
+    "variables": {
+      "v": {
+        "type": "String"
+      }
+    },
     "activities": [
       {
-        "name": "GetItems",
-        "type": "Lookup",
-        "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
-        "typeProperties": {
-          "source": {
-            "type": "AzureSqlSource",
-            "sqlReaderQuery": "SELECT * FROM etl.items"
-          },
-          "dataset": {
-            "referenceName": "DS_Sql_Generic",
-            "type": "DatasetReference"
-          },
-          "firstRowOnly": false
-        }
-      },
-      {
-        "name": "EachItem",
+        "name": "Outer",
         "type": "ForEach",
-        "dependsOn": [
-          {
-            "activity": "GetItems",
-            "dependencyConditions": [
-              "Succeeded"
-            ]
-          }
-        ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
+          "isSequential": true,
+          "batchCount": 4,
           "items": {
-            "value": "@activity('GetItems').output.value",
+            "value": "@pipeline().parameters.x",
             "type": "Expression"
           },
-          "isSequential": false,
-          "batchCount": 4,
           "activities": [
             {
-              "name": "CheckMode",
+              "name": "Cond",
               "type": "IfCondition",
-              "dependsOn": [],
-              "policy": {
-                "timeout": "0.12:00:00",
-                "retry": 0
-              },
               "typeProperties": {
                 "expression": {
-                  "value": "@equals(item().mode,'x')",
+                  "value": "@true",
                   "type": "Expression"
                 },
                 "ifTrueActivities": [
                   {
-                    "name": "RouteByType",
-                    "type": "Switch",
-                    "dependsOn": [],
-                    "policy": {
-                      "timeout": "0.12:00:00",
-                      "retry": 0
-                    },
+                    "name": "Repeat",
+                    "type": "Until",
                     "typeProperties": {
-                      "on": {
-                        "value": "@item().type",
+                      "expression": {
+                        "value": "@true",
                         "type": "Expression"
                       },
-                      "cases": [
+                      "activities": [
                         {
-                          "value": "full",
-                          "activities": [
-                            {
-                              "name": "CopyFull",
-                              "type": "Copy",
-                              "dependsOn": [],
-                              "policy": {
-                                "timeout": "0.12:00:00",
-                                "retry": 0
-                              },
-                              "typeProperties": {
-                                "source": {
-                                  "type": "DelimitedTextSource"
-                                },
-                                "sink": {
-                                  "type": "AzureSqlSink"
-                                }
-                              },
-                              "inputs": [
-                                {
-                                  "referenceName": "DS_Blob_File",
-                                  "type": "DatasetReference"
-                                }
-                              ],
-                              "outputs": [
-                                {
-                                  "referenceName": "DS_Sql_Table",
-                                  "type": "DatasetReference"
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "value": "delta",
-                          "activities": [
-                            {
-                              "name": "WaitDelta",
-                              "type": "Wait",
-                              "dependsOn": [],
-                              "policy": {
-                                "timeout": "0.12:00:00",
-                                "retry": 0
-                              },
-                              "typeProperties": {
-                                "waitTimeInSeconds": 1
-                              }
-                            }
-                          ]
-                        }
-                      ],
-                      "defaultActivities": [
-                        {
-                          "name": "SetDefault",
-                          "type": "SetVariable",
+                          "name": "Pause",
+                          "type": "Wait",
                           "dependsOn": [],
-                          "policy": {
-                            "timeout": "0.12:00:00",
-                            "retry": 0
-                          },
-                          "typeProperties": {
-                            "variableName": "v",
-                            "value": "x"
-                          }
+                          "typeProperties": {}
                         }
                       ]
                     }
@@ -145,42 +51,81 @@
                 ],
                 "ifFalseActivities": [
                   {
-                    "name": "PollUntilDone",
-                    "type": "Until",
+                    "name": "SetIt",
+                    "type": "SetVariable",
                     "dependsOn": [],
-                    "policy": {
-                      "timeout": "0.12:00:00",
-                      "retry": 0
-                    },
-                    "typeProperties": {
-                      "expression": {
-                        "value": "@equals(1,1)",
-                        "type": "Expression"
-                      },
-                      "activities": [
-                        {
-                          "name": "PollWait",
-                          "type": "Wait",
-                          "dependsOn": [],
-                          "policy": {
-                            "timeout": "0.12:00:00",
-                            "retry": 0
-                          },
-                          "typeProperties": {
-                            "waitTimeInSeconds": 5
-                          }
-                        }
-                      ]
-                    }
+                    "typeProperties": {},
+                    "state": "Inactive"
                   }
                 ]
               }
             }
           ]
         }
+      },
+      {
+        "name": "Route",
+        "type": "Switch",
+        "typeProperties": {
+          "on": {
+            "value": "@pipeline().parameters.mode",
+            "type": "Expression"
+          },
+          "cases": [
+            {
+              "value": "A",
+              "activities": [
+                {
+                  "name": "CaseCopy",
+                  "type": "Copy",
+                  "dependsOn": [],
+                  "inputs": [
+                    {
+                      "referenceName": "DS_Blob_File",
+                      "type": "DatasetReference"
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "referenceName": "DS_Sql_Table",
+                      "type": "DatasetReference"
+                    }
+                  ],
+                  "typeProperties": {
+                    "source": {
+                      "type": "DelimitedTextSource"
+                    },
+                    "sink": {
+                      "type": "AzureSqlSink"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "value": "B",
+              "activities": [
+                {
+                  "name": "CaseWait",
+                  "type": "Wait",
+                  "dependsOn": [],
+                  "typeProperties": {}
+                }
+              ]
+            }
+          ],
+          "defaultActivities": [
+            {
+              "name": "Boom",
+              "type": "Fail",
+              "dependsOn": [],
+              "typeProperties": {},
+              "state": "Inactive",
+              "onInactiveMarkAs": "Skipped"
+            }
+          ]
+        }
       }
-    ],
-    "parameters": {},
-    "variables": {}
+    ]
   }
 }

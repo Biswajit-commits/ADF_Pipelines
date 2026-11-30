@@ -2,10 +2,10 @@
   "name": "TR_Tumble",
   "properties": {
     "type": "TumblingWindowTrigger",
-    "runtimeState": "Started",
+    "runtimeState": "Stopped",
     "pipeline": {
       "pipelineReference": {
-        "referenceName": "PL_Load_HR",
+        "referenceName": "PL_OnPrem",
         "type": "PipelineReference"
       }
     },
@@ -13,8 +13,8 @@
       "frequency": "Hour",
       "interval": 6,
       "startTime": "2024-01-01T00:00:00Z",
-      "delay": "00:10:00",
-      "maxConcurrency": 2
+      "delay": "00:00:00",
+      "maxConcurrency": 1
     }
   }
 }

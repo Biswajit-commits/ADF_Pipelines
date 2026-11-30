@@ -6,10 +6,6 @@
       "referenceName": "LS_Blob",
       "type": "LinkedServiceReference"
     },
-    "typeProperties": {
-      "location": {
-        "type": "AzureBlobStorageLocation"
-      }
-    }
+    "typeProperties": {}
   }
 }

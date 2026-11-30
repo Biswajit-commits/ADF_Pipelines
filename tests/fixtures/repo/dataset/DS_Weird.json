@@ -1,0 +1,11 @@
+{
+  "name": "DS_Weird",
+  "properties": {
+    "type": "Binary",
+    "linkedServiceName": {
+      "referenceName": "LS_Weird",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {}
+  }
+}

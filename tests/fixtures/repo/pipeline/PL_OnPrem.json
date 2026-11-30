@@ -1,0 +1,50 @@
+{
+  "name": "PL_OnPrem",
+  "properties": {
+    "activities": [
+      {
+        "name": "FromErp",
+        "type": "Copy",
+        "dependsOn": [],
+        "inputs": [
+          {
+            "referenceName": "DS_OnPrem_Table",
+            "type": "DatasetReference"
+          }
+        ],
+        "outputs": [
+          {
+            "referenceName": "DS_Blob_File",
+            "type": "DatasetReference"
+          }
+        ],
+        "typeProperties": {
+          "source": {
+            "type": "DelimitedTextSource"
+          },
+          "sink": {
+            "type": "AzureSqlSink"
+          }
+        }
+      },
+      {
+        "name": "Transform",
+        "type": "ExecuteDataFlow",
+        "dependsOn": [
+          {
+            "activity": "FromErp",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {
+          "dataflow": {
+            "referenceName": "DF_One",
+            "type": "DataFlowReference"
+          }
+        }
+      }
+    ]
+  }
+}

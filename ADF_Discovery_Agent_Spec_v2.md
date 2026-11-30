@@ -137,6 +137,7 @@ For each activity, read:
 - `type`
 - `dependsOn`: list of `{ "activity": <name>, "dependencyConditions": [<conditions>] }`. Conditions are `Succeeded`, `Failed`, `Skipped`, `Completed`.
 - `policy.timeout` and `policy.retry` (may be missing)
+- `state` (`Active` or `Inactive`; missing means `Active`) and `onInactiveMarkAs` (`Succeeded`, `Failed` or `Skipped`; missing means `Succeeded`). ADF uses these for deactivated activities.
 - `typeProperties` (object)
 
 ### 6.3 Nested activities (critical)
@@ -297,8 +298,8 @@ One row per activity, including nested activities.
 | `source_datasets` | Copy inputs; or the dataset for Lookup/GetMetadata/Delete/Validation |
 | `sink_datasets` | Copy outputs |
 | `linked_services` | Linked services resolved from datasets or direct reference |
-| `source_category` | Category of source (Section 8.3) |
-| `sink_category` | Category of sink (Section 8.3) |
+| `source_category` | Category (Section 8.3) of: the input datasets for Copy; the activity's dataset for Lookup, GetMetadata, Delete and Validation; the directly referenced linked service for SqlServerStoredProcedure, Script and other activities that have one; otherwise empty |
+| `sink_category` | Category of the output datasets for Copy; otherwise empty |
 | `child_pipeline` | For ExecutePipeline |
 | `wait_on_completion` | For ExecutePipeline |
 | `dataflow_name` | For ExecuteDataFlow |
@@ -306,6 +307,8 @@ One row per activity, including nested activities.
 | `batch_count` | For ForEach |
 | `timeout` | `policy.timeout` |
 | `retry` | `policy.retry` |
+| `state` | `Active` or `Inactive` |
+| `on_inactive_mark_as` | `Succeeded`, `Failed` or `Skipped` for inactive activities; empty for active ones |
 
 ### 7.3 `connection_inventory.csv`
 
@@ -557,7 +560,7 @@ Examine every Lookup activity at any nesting depth.
 - **Never record or output passwords, user names, keys, SAS tokens or full connection strings.** Only the server name and database name.
 - If the connection string is a Key Vault reference, a parameter or an expression, set server and database to `UNRESOLVED`.
 
-**Eligible source types** for metadata collection in this version: `SqlServer`, `AzureSqlDatabase`, `AzureSqlMI`, `AzureSqlDW`. Other types are listed with `ddl_status = UNSUPPORTED_SOURCE_TYPE`.
+**Eligible source types** for metadata collection: `SqlServer`, `AzureSqlDatabase`, `AzureSqlMI`, `AzureSqlDW`. Other types are listed with `ddl_status = UNSUPPORTED_SOURCE_TYPE`.
 
 **Deduplication:** `config_table_id` = lower case `<linked_service_name>|<schema>|<table>`. One row per id, merging all Lookups that read it.
 
@@ -909,6 +912,8 @@ Create small hand-made JSON fixtures under `tests/fixtures/` in the Git folder l
 
 **Inventory**
 - Row counts in each CSV match the fixture contents.
+- A deactivated activity is recorded with `state = Inactive` and its `on_inactive_mark_as` (default `Succeeded`); active activities have `state = Active` and an empty `on_inactive_mark_as`.
+- `source_category` is filled for Copy, Lookup, GetMetadata, Delete and Validation from their datasets, and for SqlServerStoredProcedure and Script from their linked service; `sink_category` only for Copy.
 - `called_by_pipelines` and `triggers` are populated correctly.
 
 **Fingerprint invariance (must pass)**
@@ -946,7 +951,7 @@ Create small hand-made JSON fixtures under `tests/fixtures/` in the Git folder l
 
 ## 11. Out of scope
 
-Do not implement any of the following in this version:
+Do not implement any of the following:
 
 - Connecting to live Azure APIs (input is files only).
 - ARM template (single-file export) input. Design the loader so this can be added later as a second input mode.

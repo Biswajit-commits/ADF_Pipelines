@@ -1,124 +1,124 @@
-﻿pipeline_name,activity_name,activity_type,short_label,parent_activity,branch,nesting_depth,level,depends_on,dependency_prefix,source_datasets,sink_datasets,linked_services,source_category,sink_category,child_pipeline,wait_on_completion,dataflow_name,is_sequential,batch_count,timeout,retry
-PL_1_Customer,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_2_Product,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_3_Address,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Child-Pipeline-NestedIf-example,Get Customer Count,Lookup,Lookup(db),,,0,0,,,SQL_DB_Customer_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Child-Pipeline-NestedIf-example,If Condition1,IfCondition,If,,,0,1,Get Customer Count:Succeeded,,,,,,,,,,,,,
-PL_Child-Pipeline-NestedIf-example,Copy data1,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,SQL_DB_Customer_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Child_Pipeline_NestedIf,Get Customer Count,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Child_Pipeline_NestedIf,If Condition1,IfCondition,If,,,0,1,Get Customer Count:Succeeded,,,,,,,,,,,,,
-PL_Child_Pipeline_NestedIf,Copy data1,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Copy_3_tables,ForEach1,ForEach,ForEach,,,0,0,,,,,,,,,,,false,,,
-PL_Copy_3_tables,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Copy_Customer,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Copy_Customer_JSON_To_Folder,Copy_Customer_JSON_To_Folder,Copy,Copy(file->file),,,0,0,,,DS_custmore_csv,DS_ADLS_CSV_generic,ADLS_LS,file,file,,,,,,0.12:00:00,0
-PL_Copy_Customer_To_CSV_Pipe,Copy_Customer_To_CSV,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_customer_CSV_tab_separated,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Copy_Customer_To_JSON,Copy_CustomerTable_To_JSON,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_JSON_customer,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Copy_ProductTable_To_CSV,Copy_ProductTable_To_CSV,Copy,Copy(db->file),,,0,0,,,DS_Product_table,DS_Product_CSV,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_DS_SCD_Type-2,Data flow1,ExecuteDataFlow,DataFlow,,,0,0,,,,,,,,,,DF_SCD_Type_2,,,0.12:00:00,0
-PL_Dataflow_Eexcution,ACT_DF_Copy_Data,ExecuteDataFlow,DataFlow,,,0,0,,,,,,,,,,DF_Copy_Product_to_DB,,,0.12:00:00,0
-PL_Date-Example-folder,Copy data1,Copy,Copy(db->file),,,0,0,,,Product_SQL_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Date_Example,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Date_Wise_Folder,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Exceute_PL1_PL2_PL3,Execute Pipeline1,ExecutePipeline,ExecPipe,,,0,0,,,,,,,,PL_1_Customer,true,,,,,
-PL_Exceute_PL1_PL2_PL3,Execute Pipeline1_copy1,ExecutePipeline,ExecPipe,,,0,1,Execute Pipeline1:Succeeded,,,,,,,PL_2_Product,true,,,,,
-PL_Exceute_PL1_PL2_PL3,Execute Pipeline1_copy1_copy1,ExecutePipeline,ExecPipe,,,0,2,Execute Pipeline1_copy1:Succeeded,,,,,,,PL_3_Address,true,,,,,
-PL_ForEach,ForEach1,ForEach,ForEachSeq,,,0,0,,,,,,,,,,,true,,,
-PL_ForEach,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_ForEach_Example_3,ForEach1,ForEach,ForEachSeq,,,0,0,,,,,,,,,,,true,,,
-PL_ForEach_Example_3,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_ForEach_Example_copy_Customer_Address,ForEach1,ForEach,ForEachSeq,,,0,0,,,,,,,,,,,true,,,
-PL_ForEach_Example_copy_Customer_Address,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Foreach_Example,ForEach1,ForEach,ForEach,,,0,0,,,,,,,,,,,false,,,
-PL_Foreach_Example,ACT_Copy_and_Customer,Copy,Copy(db->file),ForEach1,loop,1,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Foreach_Example_2,ACT_Lookup_table,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Foreach_Example_2,If Condition1,IfCondition,If,,,0,1,ACT_Lookup_table:Succeeded,,,,,,,,,,,,,
-PL_Foreach_Example_2,ACT_Copy_customer,Copy,Copy(db->db),If Condition1,ifTrue,1,0,,,DS_SQL_DB_Generic,DS_SQL_DB_Generic,AzureSqlDatabase1,db,db,,,,,,0.12:00:00,0
-PL_Get-Metadata,Check file exist,GetMetadata,GetMeta(file),,,0,0,,,DS_Customer_Folder_CSV,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Get-Metadata-Example_2,Get Child Item,GetMetadata,GetMeta(file),,,0,0,,,ADLS_CSV_generic_dataset,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Get-Metadata-Example_2,ForEach1,ForEach,ForEach,,,0,1,Get Child Item:Succeeded,,,,,,,,,,false,,,
-PL_Get-Metadata-Example_2,If Condition1,IfCondition,If,ForEach1,loop,1,0,,,,,,,,,,,,,,
-PL_Get-Metadata-Example_2,Copy data1,Copy,Copy(file->file),If Condition1,ifTrue,2,0,,,File_name_DS,ADLS_CSV_generic_dataset,ADLS_LS,file,file,,,,,,0.12:00:00,0
-PL_Get_File_Existance_and_Copy,Check file exist,GetMetadata,GetMeta(file),,,0,0,,,DS_custmore_csv,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Get_File_Existance_and_Copy,If Condition1,IfCondition,If,,,0,1,Check file exist:Succeeded,,,,,,,,,,,,,
-PL_Get_File_Existance_and_Copy,Copy data1,Copy,Copy(file->db),If Condition1,ifTrue,1,0,,,DS_custmore_csv,DS_SQL_DB_Generic,ADLS_LS;AzureSqlDatabase1,file,db,,,,,,0.12:00:00,0
-PL_Get_Metadata,Check file exist,GetMetadata,GetMeta(file),,,0,0,,,DS_Product_txt,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Get_Metadata,If Condition1,IfCondition,If,,,0,1,Check file exist:Succeeded,,,,,,,,,,,,,
-PL_Get_Metadata,Copy data1,Copy,Copy(file->file),If Condition1,ifTrue,1,0,,,DS_Product_txt,DS_ADLS_CSV_generic,ADLS_LS,file,file,,,,,,0.12:00:00,0
-PL_Get_Metadata_2,Get Child Item,GetMetadata,GetMeta(file),,,0,0,,,DS_ADLS_CSV_generic,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Get_Metadata_2,ForEach1,ForEach,ForEach,,,0,1,Get Child Item:Succeeded,,,,,,,,,,false,,,
-PL_Get_Metadata_2,If Condition1,IfCondition,If,ForEach1,loop,1,0,,,,,,,,,,,,,,
-PL_Get_Metadata_2,Copy data1,Copy,Copy(file->file),If Condition1,ifTrue,2,0,,,DS_File_Name,DS_ADLS_CSV_generic,ADLS_LS,file,file,,,,,,0.12:00:00,0
-PL_If-example,Get Product Count,Lookup,Lookup(db),,,0,0,,,SQL_DB_Customer_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_If-example,If Condition1,IfCondition,If,,,0,1,Get Product Count:Succeeded,,,,,,,,,,,,,
-PL_If-example,Copy data1,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,Product_SQL_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_If_Example,Get Product Count,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_If_Example,If Condition1,IfCondition,If,,,0,1,Get Product Count:Succeeded,,,,,,,,,,,,,
-PL_If_Example,Copy data1,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline,ACT_LKP_Get_High_WaterMark_TimeStamp,Lookup,Lookup(file),,,0,0,,,DS_High_WaterMark,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline,ACT_LKP_Get_Last_Modified_TimeStamp,Lookup,Lookup(db),,,0,1,ACT_LKP_Get_High_WaterMark_TimeStamp:Succeeded,,DS_Product_SQL,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline,ACT_Copy_Data,Copy,Copy(db->file),,,0,2,ACT_LKP_Get_Last_Modified_TimeStamp:Succeeded,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline,ACT_Update_High_WaterMark,Copy,Copy(db->file),,,0,3,ACT_Copy_Data:Succeeded,,DS_Product_SQL,DS_High_WaterMark,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_using_HW_Table,ACT_LKP_Get_High_WaterMark_TimeStamp,Lookup,Lookup(db),,,0,0,,,Product_SQL_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_using_HW_Table,ACT_LKP_Get_Last_Modified_TimeStamp,Lookup,Lookup(db),,,0,1,ACT_LKP_Get_High_WaterMark_TimeStamp:Succeeded,,DS_Product_SQL,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_using_HW_Table,ACT_Copy_Data,Copy,Copy(db->file),,,0,2,ACT_LKP_Get_Last_Modified_TimeStamp:Succeeded,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_using_HW_Table,ACT_Update_High_WaterMark,Copy,Copy(db->db),,,0,3,ACT_Copy_Data:Succeeded,,DS_HW_Update,DS_HW_Update,AzureSqlDatabase1,db,db,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Logic_App,ACT_LKP_Get_High_WaterMark_TimeStamp,Lookup,Lookup(file),,,0,0,,,DS_High_WaterMark,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Logic_App,ACT_LKP_Get_Last_Modified_TimeStamp,Lookup,Lookup(db),,,0,1,ACT_LKP_Get_High_WaterMark_TimeStamp:Succeeded,,DS_Product_SQL,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Logic_App,ACT_Copy_Data,Copy,Copy(db->file),,,0,2,ACT_LKP_Get_Last_Modified_TimeStamp:Succeeded,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Logic_App,ACT_Update_High_WaterMark,Copy,Copy(db->file),,,0,3,ACT_Copy_Data:Succeeded,,DS_Product_SQL,DS_High_WaterMark,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Logic_App,ACT_Send_Failed_Email,WebActivity,Web,,,0,2,ACT_LKP_Get_Last_Modified_TimeStamp:Failed,(onFail),,,,,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Variable,ACT_LKP_Get_High_WaterMark_TimeStamp,Lookup,Lookup(file),,,0,0,,,DS_High_WaterMark,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Variable,ACT_LKP_Get_Last_Modified_TimeStamp,Lookup,Lookup(db),,,0,2,Set variable1:Succeeded,,DS_Product_SQL,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Variable,ACT_Copy_Data,Copy,Copy(db->file),,,0,3,ACT_LKP_Get_Last_Modified_TimeStamp:Succeeded,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Variable,ACT_Update_High_WaterMark,Copy,Copy(db->file),,,0,4,ACT_Copy_Data:Succeeded,,DS_Product_SQL,DS_High_WaterMark,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Increamental_Pipeline_with_Variable,Set variable1,SetVariable,SetVar,,,0,1,ACT_LKP_Get_High_WaterMark_TimeStamp:Succeeded,,,,,,,,,,,,,
-PL_Ingest_CustomerAdress_SQLDB_ADLS,CustomerAdress_to_ADLS,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingest_CustomerAdress_SQLDB_ADLS_2,CustomerAdress_to_ADLS,Copy,Copy(db->file),,,0,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingest_Product_Sqldb_to_ADLS,Product SQLDB to ADLS,Copy,Copy(db->file),,,0,0,,,DS_Product_SQL,DS_ADLS_json,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingest_Product_Sqldb_to_ADLS_2,Product SQLDB to ADLS,Copy,Copy(db->file),,,0,0,,,Product_SQL_DS,ADLS_json_DS,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingestion_Customer_JOIN_ADLS,ACT_Ingestion_Customer_JOIN_ADLS,Copy,Copy(db->file),,,0,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingestion_Customer_SQLDB_ADLS,Ingestion_Customer_SQLDB_ADLS,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_CSV,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingestion_Customer_SQLDB_ADLS_Folder,Ingestion_Customer_SQLDB_ADLS_Folder,Copy,Copy(db->file),,,0,0,,,DS_Customer_address_table,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingestion_Product_Addres_To_JSON,ACT_Get_Product_Count,Lookup,Lookup(db),,,0,0,,,DS_Product_table,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Ingestion_Product_Addres_To_JSON,ACT_Check_Count,IfCondition,If,,,0,1,ACT_Get_Product_Count:Succeeded,,,,,,,,,,,,,
-PL_Ingestion_Product_Addres_To_JSON,Act_copy_data,Copy,Copy(db->file),ACT_Check_Count,ifTrue,1,0,,,DS_Product_SQL,DS_JSON_Generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingestion_Product_Addres_To_JSON,ACT_Exceute_Product_Address_Json_To _Child,ExecutePipeline,ExecPipe,,,0,2,ACT_Check_Count:Succeeded,,,,,,,PL_Ingestion_Product_Addres_To_JSON_Child,true,,,,,
-PL_Ingestion_Product_Addres_To_JSON_Child,ACT_Get_Address_Count,Lookup,Lookup(db),,,0,0,,,DS_Product_table,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Ingestion_Product_Addres_To_JSON_Child,ACT_Check_Count,IfCondition,If,,,0,1,ACT_Get_Address_Count:Succeeded,,,,,,,,,,,,,
-PL_Ingestion_Product_Addres_To_JSON_Child,Act_copy_data,Copy,Copy(db->file),ACT_Check_Count,ifTrue,1,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingestion_Product_To_JSON,ACT_Get_Product_Count,Lookup,Lookup(db),,,0,0,,,DS_Product_table,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Ingestion_Product_To_JSON,ACT_Check_Count,IfCondition,If,,,0,1,ACT_Get_Product_Count:Succeeded,,,,,,,,,,,,,
-PL_Ingestion_Product_To_JSON,Act_copy_data,Copy,Copy(db->file),ACT_Check_Count,ifTrue,1,0,,,DS_Product_SQL,DS_JSON_Generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingestion_Product_To_JSON_copy1,ACT_Get_Product_Count,Lookup,Lookup(db),,,0,0,,,DS_Product_table,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Ingestion_Product_To_JSON_copy1,ACT_Check_Count,IfCondition,If,,,0,1,ACT_Get_Product_Count:Succeeded,,,,,,,,,,,,,
-PL_Ingestion_Product_To_JSON_copy1,Act_copy_data,Copy,Copy(db->file),ACT_Check_Count,ifTrue,1,0,,,DS_Product_SQL,DS_JSON_Generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Ingestion_customer_table,Copy from SQl to ADLS,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_CSV,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Lookup_Threshold_value_and_Copy,ACT_Lookup_table_row_Count,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Lookup_Threshold_value_and_Copy,If Condition1,IfCondition,If,,,0,2,ACT_Lookup_threshold_count:Succeeded,,,,,,,,,,,,,
-PL_Lookup_Threshold_value_and_Copy,ACT_Copy_customer,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,DS_SQL_DB_Generic,DS_JSON_Generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Lookup_Threshold_value_and_Copy,ACT_Lookup_threshold_count,Lookup,Lookup(file),,,0,1,ACT_Lookup_table_row_Count:Succeeded,,DS_Threshold_file_content,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_Lookup_and_Foreach,Get All Tables Name,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Lookup_and_Foreach,ForEach1,ForEach,ForEach,,,0,1,Get All Tables Name:Succeeded,,,,,,,,,,false,,,
-PL_Lookup_and_Foreach,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Lookup_and_Foreach_Example,Get All Tables Name,Lookup,Lookup(db),,,0,0,,,SQL_DB_Customer_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_Lookup_and_Foreach_Example,ForEach1,ForEach,ForEach,,,0,1,Get All Tables Name:Succeeded,,,,,,,,,,false,,,
-PL_Lookup_and_Foreach_Example,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_MergeCSV,MergeCsv,Copy,Copy(file->file),,,0,1,Lookup1:Succeeded,,DS_Customer_Folder_CSV,DS_Mergecsv,ADLS_LS,file,file,,,,,,0.12:00:00,0
-PL_MergeCSV,Lookup1,Lookup,Lookup(file),,,0,0,,,DS_Customer_Folder_CSV,,ADLS_LS,file,,,,,,,0.12:00:00,0
-PL_NestedIf,Get Product Count,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_NestedIf,If Condition1,IfCondition,If,,,0,1,Get Product Count:Succeeded,,,,,,,,,,,,,
-PL_NestedIf,Product Copy,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_NestedIf,Excecute Child Pipline,ExecutePipeline,ExecPipe,If Condition1,ifTrue,1,1,Product Copy:Succeeded,,,,,,,PL_Child_Pipeline_NestedIf,true,,,,,
-PL_NestedIf-example,Get Product Count,Lookup,Lookup(db),,,0,0,,,SQL_DB_Customer_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0
-PL_NestedIf-example,If Condition1,IfCondition,If,,,0,1,Get Product Count:Succeeded,,,,,,,,,,,,,
-PL_NestedIf-example,Product Copy,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,Product_SQL_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_NestedIf-example,Excecute Child Pipline,ExecutePipeline,ExecPipe,If Condition1,ifTrue,1,1,Product Copy:Succeeded,,,,,,,PL_Child-Pipeline-NestedIf-example,true,,,,,
-PL_Rest_API_Pagination,ACT_copy_product,Copy,Copy(api->file),,,0,0,,,DS_Rest_Pagination,DS_ADLS_CSV_generic,ADLS_LS;LS_Rest_Pagination,api,file,,,,,,0.12:00:00,0
-PL_Rest_Api,ACT_Get_Api_Data,Copy,Copy(api->file),,,0,0,,,DS_Rest_Api,DS_Rest_Json,ADLS_LS;LS_Rest_Api,api,file,,,,,,0.12:00:00,0
-PL_Rest_Api_India,ACT_Copy_Rest_India,Copy,Copy(api->file),,,0,0,,,DS_Rest_Api_generic,DS_ADLS_json,ADLS_LS;LS_Rest_Generic,api,file,,,,,,0.12:00:00,0
-PL_SCD_Type-1,ACT_Copy,Copy,Copy(file->db),,,0,0,,,DS_Employee_scd,DS_scd_type_1,ADLS_LS;AzureSqlDatabase1,file,db,,,,,,0.12:00:00,0
-PL_SFTP_Server,ACT_Copy_SFTP,Copy,Copy(file->file),,,0,0,,,DS_SFTP_Server,DS_SFTP_Binary,ADLS_LS;LS_SFTP,file,file,,,,,,0.12:00:00,0
-PL_Without_Foreach_Example,ACT_Copy_Customer_Table,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_Without_Foreach_Example,ACT_Copy_Customer_Address_Table,Copy,Copy(db->file),,,0,1,ACT_Copy_Customer_Table:Succeeded,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
-PL_ingestion_customer_table_2,Copy from SQl to ADLS,Copy,Copy(db->file),,,0,0,,,SQL_DB_Customer_DS,CSV_DS,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0
+﻿pipeline_name,activity_name,activity_type,short_label,parent_activity,branch,nesting_depth,level,depends_on,dependency_prefix,source_datasets,sink_datasets,linked_services,source_category,sink_category,child_pipeline,wait_on_completion,dataflow_name,is_sequential,batch_count,timeout,retry,state,on_inactive_mark_as
+PL_1_Customer,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_2_Product,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_3_Address,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Child-Pipeline-NestedIf-example,Get Customer Count,Lookup,Lookup(db),,,0,0,,,SQL_DB_Customer_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Child-Pipeline-NestedIf-example,If Condition1,IfCondition,If,,,0,1,Get Customer Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_Child-Pipeline-NestedIf-example,Copy data1,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,SQL_DB_Customer_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Child_Pipeline_NestedIf,Get Customer Count,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Child_Pipeline_NestedIf,If Condition1,IfCondition,If,,,0,1,Get Customer Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_Child_Pipeline_NestedIf,Copy data1,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Copy_3_tables,ForEach1,ForEach,ForEach,,,0,0,,,,,,,,,,,false,,,,Active,
+PL_Copy_3_tables,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Copy_Customer,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Copy_Customer_JSON_To_Folder,Copy_Customer_JSON_To_Folder,Copy,Copy(file->file),,,0,0,,,DS_custmore_csv,DS_ADLS_CSV_generic,ADLS_LS,file,file,,,,,,0.12:00:00,0,Active,
+PL_Copy_Customer_To_CSV_Pipe,Copy_Customer_To_CSV,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_customer_CSV_tab_separated,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Copy_Customer_To_JSON,Copy_CustomerTable_To_JSON,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_JSON_customer,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Copy_ProductTable_To_CSV,Copy_ProductTable_To_CSV,Copy,Copy(db->file),,,0,0,,,DS_Product_table,DS_Product_CSV,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_DS_SCD_Type-2,Data flow1,ExecuteDataFlow,DataFlow,,,0,0,,,,,,,,,,DF_SCD_Type_2,,,0.12:00:00,0,Active,
+PL_Dataflow_Eexcution,ACT_DF_Copy_Data,ExecuteDataFlow,DataFlow,,,0,0,,,,,,,,,,DF_Copy_Product_to_DB,,,0.12:00:00,0,Active,
+PL_Date-Example-folder,Copy data1,Copy,Copy(db->file),,,0,0,,,Product_SQL_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Date_Example,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Date_Wise_Folder,Copy data1,Copy,Copy(db->file),,,0,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Exceute_PL1_PL2_PL3,Execute Pipeline1,ExecutePipeline,ExecPipe,,,0,0,,,,,,,,PL_1_Customer,true,,,,,,Active,
+PL_Exceute_PL1_PL2_PL3,Execute Pipeline1_copy1,ExecutePipeline,ExecPipe,,,0,1,Execute Pipeline1:Succeeded,,,,,,,PL_2_Product,true,,,,,,Active,
+PL_Exceute_PL1_PL2_PL3,Execute Pipeline1_copy1_copy1,ExecutePipeline,ExecPipe,,,0,2,Execute Pipeline1_copy1:Succeeded,,,,,,,PL_3_Address,true,,,,,,Active,
+PL_ForEach,ForEach1,ForEach,ForEachSeq,,,0,0,,,,,,,,,,,true,,,,Active,
+PL_ForEach,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_ForEach_Example_3,ForEach1,ForEach,ForEachSeq,,,0,0,,,,,,,,,,,true,,,,Active,
+PL_ForEach_Example_3,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_ForEach_Example_copy_Customer_Address,ForEach1,ForEach,ForEachSeq,,,0,0,,,,,,,,,,,true,,,,Active,
+PL_ForEach_Example_copy_Customer_Address,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Foreach_Example,ForEach1,ForEach,ForEach,,,0,0,,,,,,,,,,,false,,,,Active,
+PL_Foreach_Example,ACT_Copy_and_Customer,Copy,Copy(db->file),ForEach1,loop,1,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Foreach_Example_2,ACT_Lookup_table,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Foreach_Example_2,If Condition1,IfCondition,If,,,0,1,ACT_Lookup_table:Succeeded,,,,,,,,,,,,,,Active,
+PL_Foreach_Example_2,ACT_Copy_customer,Copy,Copy(db->db),If Condition1,ifTrue,1,0,,,DS_SQL_DB_Generic,DS_SQL_DB_Generic,AzureSqlDatabase1,db,db,,,,,,0.12:00:00,0,Active,
+PL_Get-Metadata,Check file exist,GetMetadata,GetMeta(file),,,0,0,,,DS_Customer_Folder_CSV,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Get-Metadata-Example_2,Get Child Item,GetMetadata,GetMeta(file),,,0,0,,,ADLS_CSV_generic_dataset,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Get-Metadata-Example_2,ForEach1,ForEach,ForEach,,,0,1,Get Child Item:Succeeded,,,,,,,,,,false,,,,Active,
+PL_Get-Metadata-Example_2,If Condition1,IfCondition,If,ForEach1,loop,1,0,,,,,,,,,,,,,,,Active,
+PL_Get-Metadata-Example_2,Copy data1,Copy,Copy(file->file),If Condition1,ifTrue,2,0,,,File_name_DS,ADLS_CSV_generic_dataset,ADLS_LS,file,file,,,,,,0.12:00:00,0,Active,
+PL_Get_File_Existance_and_Copy,Check file exist,GetMetadata,GetMeta(file),,,0,0,,,DS_custmore_csv,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Get_File_Existance_and_Copy,If Condition1,IfCondition,If,,,0,1,Check file exist:Succeeded,,,,,,,,,,,,,,Active,
+PL_Get_File_Existance_and_Copy,Copy data1,Copy,Copy(file->db),If Condition1,ifTrue,1,0,,,DS_custmore_csv,DS_SQL_DB_Generic,ADLS_LS;AzureSqlDatabase1,file,db,,,,,,0.12:00:00,0,Active,
+PL_Get_Metadata,Check file exist,GetMetadata,GetMeta(file),,,0,0,,,DS_Product_txt,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Get_Metadata,If Condition1,IfCondition,If,,,0,1,Check file exist:Succeeded,,,,,,,,,,,,,,Active,
+PL_Get_Metadata,Copy data1,Copy,Copy(file->file),If Condition1,ifTrue,1,0,,,DS_Product_txt,DS_ADLS_CSV_generic,ADLS_LS,file,file,,,,,,0.12:00:00,0,Active,
+PL_Get_Metadata_2,Get Child Item,GetMetadata,GetMeta(file),,,0,0,,,DS_ADLS_CSV_generic,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Get_Metadata_2,ForEach1,ForEach,ForEach,,,0,1,Get Child Item:Succeeded,,,,,,,,,,false,,,,Active,
+PL_Get_Metadata_2,If Condition1,IfCondition,If,ForEach1,loop,1,0,,,,,,,,,,,,,,,Active,
+PL_Get_Metadata_2,Copy data1,Copy,Copy(file->file),If Condition1,ifTrue,2,0,,,DS_File_Name,DS_ADLS_CSV_generic,ADLS_LS,file,file,,,,,,0.12:00:00,0,Active,
+PL_If-example,Get Product Count,Lookup,Lookup(db),,,0,0,,,SQL_DB_Customer_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_If-example,If Condition1,IfCondition,If,,,0,1,Get Product Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_If-example,Copy data1,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,Product_SQL_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_If_Example,Get Product Count,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_If_Example,If Condition1,IfCondition,If,,,0,1,Get Product Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_If_Example,Copy data1,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline,ACT_LKP_Get_High_WaterMark_TimeStamp,Lookup,Lookup(file),,,0,0,,,DS_High_WaterMark,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline,ACT_LKP_Get_Last_Modified_TimeStamp,Lookup,Lookup(db),,,0,1,ACT_LKP_Get_High_WaterMark_TimeStamp:Succeeded,,DS_Product_SQL,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline,ACT_Copy_Data,Copy,Copy(db->file),,,0,2,ACT_LKP_Get_Last_Modified_TimeStamp:Succeeded,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline,ACT_Update_High_WaterMark,Copy,Copy(db->file),,,0,3,ACT_Copy_Data:Succeeded,,DS_Product_SQL,DS_High_WaterMark,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_using_HW_Table,ACT_LKP_Get_High_WaterMark_TimeStamp,Lookup,Lookup(db),,,0,0,,,Product_SQL_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_using_HW_Table,ACT_LKP_Get_Last_Modified_TimeStamp,Lookup,Lookup(db),,,0,1,ACT_LKP_Get_High_WaterMark_TimeStamp:Succeeded,,DS_Product_SQL,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_using_HW_Table,ACT_Copy_Data,Copy,Copy(db->file),,,0,2,ACT_LKP_Get_Last_Modified_TimeStamp:Succeeded,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_using_HW_Table,ACT_Update_High_WaterMark,Copy,Copy(db->db),,,0,3,ACT_Copy_Data:Succeeded,,DS_HW_Update,DS_HW_Update,AzureSqlDatabase1,db,db,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Logic_App,ACT_LKP_Get_High_WaterMark_TimeStamp,Lookup,Lookup(file),,,0,0,,,DS_High_WaterMark,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Logic_App,ACT_LKP_Get_Last_Modified_TimeStamp,Lookup,Lookup(db),,,0,1,ACT_LKP_Get_High_WaterMark_TimeStamp:Succeeded,,DS_Product_SQL,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Logic_App,ACT_Copy_Data,Copy,Copy(db->file),,,0,2,ACT_LKP_Get_Last_Modified_TimeStamp:Succeeded,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Logic_App,ACT_Update_High_WaterMark,Copy,Copy(db->file),,,0,3,ACT_Copy_Data:Succeeded,,DS_Product_SQL,DS_High_WaterMark,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Logic_App,ACT_Send_Failed_Email,WebActivity,Web,,,0,2,ACT_LKP_Get_Last_Modified_TimeStamp:Failed,(onFail),,,,,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Variable,ACT_LKP_Get_High_WaterMark_TimeStamp,Lookup,Lookup(file),,,0,0,,,DS_High_WaterMark,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Variable,ACT_LKP_Get_Last_Modified_TimeStamp,Lookup,Lookup(db),,,0,2,Set variable1:Succeeded,,DS_Product_SQL,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Variable,ACT_Copy_Data,Copy,Copy(db->file),,,0,3,ACT_LKP_Get_Last_Modified_TimeStamp:Succeeded,,DS_SQL_DB_Customer,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Variable,ACT_Update_High_WaterMark,Copy,Copy(db->file),,,0,4,ACT_Copy_Data:Succeeded,,DS_Product_SQL,DS_High_WaterMark,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Increamental_Pipeline_with_Variable,Set variable1,SetVariable,SetVar,,,0,1,ACT_LKP_Get_High_WaterMark_TimeStamp:Succeeded,,,,,,,,,,,,,,Active,
+PL_Ingest_CustomerAdress_SQLDB_ADLS,CustomerAdress_to_ADLS,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingest_CustomerAdress_SQLDB_ADLS_2,CustomerAdress_to_ADLS,Copy,Copy(db->file),,,0,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingest_Product_Sqldb_to_ADLS,Product SQLDB to ADLS,Copy,Copy(db->file),,,0,0,,,DS_Product_SQL,DS_ADLS_json,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingest_Product_Sqldb_to_ADLS_2,Product SQLDB to ADLS,Copy,Copy(db->file),,,0,0,,,Product_SQL_DS,ADLS_json_DS,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Customer_JOIN_ADLS,ACT_Ingestion_Customer_JOIN_ADLS,Copy,Copy(db->file),,,0,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Customer_SQLDB_ADLS,Ingestion_Customer_SQLDB_ADLS,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_CSV,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Customer_SQLDB_ADLS_Folder,Ingestion_Customer_SQLDB_ADLS_Folder,Copy,Copy(db->file),,,0,0,,,DS_Customer_address_table,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Product_Addres_To_JSON,ACT_Get_Product_Count,Lookup,Lookup(db),,,0,0,,,DS_Product_table,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Product_Addres_To_JSON,ACT_Check_Count,IfCondition,If,,,0,1,ACT_Get_Product_Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_Ingestion_Product_Addres_To_JSON,Act_copy_data,Copy,Copy(db->file),ACT_Check_Count,ifTrue,1,0,,,DS_Product_SQL,DS_JSON_Generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Product_Addres_To_JSON,ACT_Exceute_Product_Address_Json_To _Child,ExecutePipeline,ExecPipe,,,0,2,ACT_Check_Count:Succeeded,,,,,,,PL_Ingestion_Product_Addres_To_JSON_Child,true,,,,,,Active,
+PL_Ingestion_Product_Addres_To_JSON_Child,ACT_Get_Address_Count,Lookup,Lookup(db),,,0,0,,,DS_Product_table,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Product_Addres_To_JSON_Child,ACT_Check_Count,IfCondition,If,,,0,1,ACT_Get_Address_Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_Ingestion_Product_Addres_To_JSON_Child,Act_copy_data,Copy,Copy(db->file),ACT_Check_Count,ifTrue,1,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Product_To_JSON,ACT_Get_Product_Count,Lookup,Lookup(db),,,0,0,,,DS_Product_table,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Product_To_JSON,ACT_Check_Count,IfCondition,If,,,0,1,ACT_Get_Product_Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_Ingestion_Product_To_JSON,Act_copy_data,Copy,Copy(db->file),ACT_Check_Count,ifTrue,1,0,,,DS_Product_SQL,DS_JSON_Generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Product_To_JSON_copy1,ACT_Get_Product_Count,Lookup,Lookup(db),,,0,0,,,DS_Product_table,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_Product_To_JSON_copy1,ACT_Check_Count,IfCondition,If,,,0,1,ACT_Get_Product_Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_Ingestion_Product_To_JSON_copy1,Act_copy_data,Copy,Copy(db->file),ACT_Check_Count,ifTrue,1,0,,,DS_Product_SQL,DS_JSON_Generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Ingestion_customer_table,Copy from SQl to ADLS,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Customer,DS_CSV,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Lookup_Threshold_value_and_Copy,ACT_Lookup_table_row_Count,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Lookup_Threshold_value_and_Copy,If Condition1,IfCondition,If,,,0,2,ACT_Lookup_threshold_count:Succeeded,,,,,,,,,,,,,,Active,
+PL_Lookup_Threshold_value_and_Copy,ACT_Copy_customer,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,DS_SQL_DB_Generic,DS_JSON_Generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Lookup_Threshold_value_and_Copy,ACT_Lookup_threshold_count,Lookup,Lookup(file),,,0,1,ACT_Lookup_table_row_Count:Succeeded,,DS_Threshold_file_content,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_Lookup_and_Foreach,Get All Tables Name,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Lookup_and_Foreach,ForEach1,ForEach,ForEach,,,0,1,Get All Tables Name:Succeeded,,,,,,,,,,false,,,,Active,
+PL_Lookup_and_Foreach,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Lookup_and_Foreach_Example,Get All Tables Name,Lookup,Lookup(db),,,0,0,,,SQL_DB_Customer_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_Lookup_and_Foreach_Example,ForEach1,ForEach,ForEach,,,0,1,Get All Tables Name:Succeeded,,,,,,,,,,false,,,,Active,
+PL_Lookup_and_Foreach_Example,Copy data1,Copy,Copy(db->file),ForEach1,loop,1,0,,,SQL_DB_Generic_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_MergeCSV,MergeCsv,Copy,Copy(file->file),,,0,1,Lookup1:Succeeded,,DS_Customer_Folder_CSV,DS_Mergecsv,ADLS_LS,file,file,,,,,,0.12:00:00,0,Active,
+PL_MergeCSV,Lookup1,Lookup,Lookup(file),,,0,0,,,DS_Customer_Folder_CSV,,ADLS_LS,file,,,,,,,0.12:00:00,0,Active,
+PL_NestedIf,Get Product Count,Lookup,Lookup(db),,,0,0,,,DS_SQL_DB_Customer,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_NestedIf,If Condition1,IfCondition,If,,,0,1,Get Product Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_NestedIf,Product Copy,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,DS_Product_SQL,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_NestedIf,Excecute Child Pipline,ExecutePipeline,ExecPipe,If Condition1,ifTrue,1,1,Product Copy:Succeeded,,,,,,,PL_Child_Pipeline_NestedIf,true,,,,,,Active,
+PL_NestedIf-example,Get Product Count,Lookup,Lookup(db),,,0,0,,,SQL_DB_Customer_DS,,AzureSqlDatabase1,db,,,,,,,0.12:00:00,0,Active,
+PL_NestedIf-example,If Condition1,IfCondition,If,,,0,1,Get Product Count:Succeeded,,,,,,,,,,,,,,Active,
+PL_NestedIf-example,Product Copy,Copy,Copy(db->file),If Condition1,ifTrue,1,0,,,Product_SQL_DS,ADLS_CSV_generic_dataset,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_NestedIf-example,Excecute Child Pipline,ExecutePipeline,ExecPipe,If Condition1,ifTrue,1,1,Product Copy:Succeeded,,,,,,,PL_Child-Pipeline-NestedIf-example,true,,,,,,Active,
+PL_Rest_API_Pagination,ACT_copy_product,Copy,Copy(api->file),,,0,0,,,DS_Rest_Pagination,DS_ADLS_CSV_generic,ADLS_LS;LS_Rest_Pagination,api,file,,,,,,0.12:00:00,0,Active,
+PL_Rest_Api,ACT_Get_Api_Data,Copy,Copy(api->file),,,0,0,,,DS_Rest_Api,DS_Rest_Json,ADLS_LS;LS_Rest_Api,api,file,,,,,,0.12:00:00,0,Active,
+PL_Rest_Api_India,ACT_Copy_Rest_India,Copy,Copy(api->file),,,0,0,,,DS_Rest_Api_generic,DS_ADLS_json,ADLS_LS;LS_Rest_Generic,api,file,,,,,,0.12:00:00,0,Active,
+PL_SCD_Type-1,ACT_Copy,Copy,Copy(file->db),,,0,0,,,DS_Employee_scd,DS_scd_type_1,ADLS_LS;AzureSqlDatabase1,file,db,,,,,,0.12:00:00,0,Active,
+PL_SFTP_Server,ACT_Copy_SFTP,Copy,Copy(file->file),,,0,0,,,DS_SFTP_Server,DS_SFTP_Binary,ADLS_LS;LS_SFTP,file,file,,,,,,0.12:00:00,0,Active,
+PL_Without_Foreach_Example,ACT_Copy_Customer_Table,Copy,Copy(db->file),,,0,0,,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_Without_Foreach_Example,ACT_Copy_Customer_Address_Table,Copy,Copy(db->file),,,0,1,ACT_Copy_Customer_Table:Succeeded,,DS_SQL_DB_Generic,DS_ADLS_CSV_generic,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,
+PL_ingestion_customer_table_2,Copy from SQl to ADLS,Copy,Copy(db->file),,,0,0,,,SQL_DB_Customer_DS,CSV_DS,ADLS_LS;AzureSqlDatabase1,db,file,,,,,,0.12:00:00,0,Active,

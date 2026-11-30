@@ -1,0 +1,11 @@
+{
+  "name": "DS_Rest",
+  "properties": {
+    "type": "RestResource",
+    "linkedServiceName": {
+      "referenceName": "LS_Rest",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {}
+  }
+}

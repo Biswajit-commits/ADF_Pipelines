@@ -1,4 +1,5 @@
-"""Metadata request scripts, loading returned metadata, live mode and reconstructed source DDL (7.11.3 - 7.11.7)."""
+"""Config table metadata: request scripts, loading returned files, live mode and reconstructed source DDL."""
+
 from __future__ import annotations
 
 import csv
@@ -9,371 +10,366 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from .config_tables import ConfigTable, is_sensitive
 from .warnings_log import WarningsLog
 
 log = logging.getLogger("adf_discovery_agent")
 
-SUFFIXES = {"columns": "__columns.csv", "primary_keys": "__primary_keys.csv", "row_counts": "__row_counts.csv"}
-
-_WANTED = """WITH wanted (table_schema, table_name) AS (
-    SELECT s, t FROM (VALUES {values}) AS v (s, t)
-)"""
-
-COLUMNS_SQL = _WANTED + """
-SELECT c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, c.ORDINAL_POSITION, c.DATA_TYPE,
-       c.CHARACTER_MAXIMUM_LENGTH, c.NUMERIC_PRECISION, c.NUMERIC_SCALE, c.DATETIME_PRECISION,
-       c.IS_NULLABLE, c.COLUMN_DEFAULT,
-       COLUMNPROPERTY(OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)), c.COLUMN_NAME, 'IsIdentity') AS IS_IDENTITY,
-       IDENT_SEED(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)) AS IDENT_SEED,
-       IDENT_INCR(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)) AS IDENT_INCR
-FROM INFORMATION_SCHEMA.COLUMNS AS c
-JOIN wanted AS w ON c.TABLE_SCHEMA = w.table_schema AND c.TABLE_NAME = w.table_name
-ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION;"""
-
-PRIMARY_KEYS_SQL = _WANTED + """
-SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.COLUMN_NAME, kcu.ORDINAL_POSITION
-FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS AS tc
-JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS kcu
-  ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME AND tc.TABLE_SCHEMA = kcu.TABLE_SCHEMA AND tc.TABLE_NAME = kcu.TABLE_NAME
-JOIN wanted AS w ON kcu.TABLE_SCHEMA = w.table_schema AND kcu.TABLE_NAME = w.table_name
-WHERE tc.CONSTRAINT_TYPE = 'PRIMARY KEY'
-ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.ORDINAL_POSITION;"""
-
-ROW_COUNTS_SQL = _WANTED + """
-SELECT s.name AS TABLE_SCHEMA, t.name AS TABLE_NAME, SUM(p.rows) AS ROW_COUNT
-FROM sys.tables AS t
-JOIN sys.schemas AS s ON t.schema_id = s.schema_id
-JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
-JOIN wanted AS w ON s.name = w.table_schema AND t.name = w.table_name
-GROUP BY s.name, t.name;"""
+SENSITIVE = re.compile(r"password|pwd|secret|token|apikey|api_key|connectionstring|connection_string|"
+                       r"accountkey|account_key|sas", re.IGNORECASE)
+LENGTH_TYPES = {"char", "varchar", "nchar", "nvarchar", "binary", "varbinary"}
+PRECISION_SCALE_TYPES = {"decimal", "numeric"}
+DATETIME_PRECISION_TYPES = {"datetime2", "time", "datetimeoffset"}
+README_NAME = "README.md"
 
 
-def safe_name(value: str) -> str:
-    """Replace any character outside [A-Za-z0-9_.-] with '_' (for file names)."""
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", value or "")
+def safe(name: str) -> str:
+    """File-name-safe server or database name."""
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", name)
 
 
 def prefix(server: str, database: str) -> str:
-    """File name prefix <server>__<database>."""
-    return f"{safe_name(server)}__{safe_name(database)}"
+    """File name prefix for one server and database."""
+    return f"{safe(server)}__{safe(database)}"
 
 
-def _sq(value: str) -> str:
-    return value.replace("'", "''")
+def _values(tables: list[tuple[str, str]]) -> str:
+    """VALUES list with single quotes escaped by doubling."""
+    return ", ".join("('{}', '{}')".format(s.replace("'", "''"), t.replace("'", "''")) for s, t in tables)
 
 
-def _values(tables: list[ConfigTable]) -> str:
-    return ", ".join(f"('{_sq(t.schema)}', '{_sq(t.table)}')" for t in tables)
+def _wanted(tables: list[tuple[str, str]]) -> str:
+    """The shared 'wanted' CTE."""
+    return ("WITH wanted (table_schema, table_name) AS (\n"
+            f"  SELECT s, t FROM (VALUES {_values(tables)}) AS v (s, t)\n)\n")
 
 
-def _bq(ident: str) -> str:
-    return "[" + ident.replace("]", "]]") + "]"
+def metadata_queries(tables: list[tuple[str, str]]) -> dict[str, str]:
+    """The three metadata queries (Section 7.11.3) keyed by output kind."""
+    w = _wanted(tables)
+    obj = "QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)"
+    return {
+        "columns": w + (
+            "SELECT c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, c.ORDINAL_POSITION, c.DATA_TYPE,\n"
+            "       c.CHARACTER_MAXIMUM_LENGTH, c.NUMERIC_PRECISION, c.NUMERIC_SCALE, c.DATETIME_PRECISION,\n"
+            "       c.IS_NULLABLE, c.COLUMN_DEFAULT,\n"
+            f"       COLUMNPROPERTY(OBJECT_ID({obj}),\n"
+            "                      c.COLUMN_NAME, 'IsIdentity') AS IS_IDENTITY,\n"
+            f"       IDENT_SEED({obj}) AS IDENT_SEED,\n"
+            f"       IDENT_INCR({obj}) AS IDENT_INCR\n"
+            "FROM INFORMATION_SCHEMA.COLUMNS AS c\n"
+            "JOIN wanted AS w ON c.TABLE_SCHEMA = w.table_schema AND c.TABLE_NAME = w.table_name\n"
+            "ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION;\n"),
+        "primary_keys": w + (
+            "SELECT kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.COLUMN_NAME, kcu.ORDINAL_POSITION\n"
+            "FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS AS tc\n"
+            "JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE AS kcu\n"
+            "  ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME\n"
+            " AND tc.TABLE_SCHEMA = kcu.TABLE_SCHEMA\n"
+            " AND tc.TABLE_NAME = kcu.TABLE_NAME\n"
+            "JOIN wanted AS w ON kcu.TABLE_SCHEMA = w.table_schema AND kcu.TABLE_NAME = w.table_name\n"
+            "WHERE tc.CONSTRAINT_TYPE = 'PRIMARY KEY'\n"
+            "ORDER BY kcu.TABLE_SCHEMA, kcu.TABLE_NAME, kcu.ORDINAL_POSITION;\n"),
+        "row_counts": w + (
+            "SELECT s.name AS TABLE_SCHEMA, t.name AS TABLE_NAME, SUM(p.rows) AS ROW_COUNT\n"
+            "FROM sys.tables AS t\n"
+            "JOIN sys.schemas AS s ON t.schema_id = s.schema_id\n"
+            "JOIN sys.partitions AS p ON p.object_id = t.object_id AND p.index_id IN (0, 1)\n"
+            "JOIN wanted AS w ON s.name = w.table_schema AND t.name = w.table_name\n"
+            "GROUP BY s.name, t.name;\n"),
+    }
 
 
-def queries_for(tables: list[ConfigTable]) -> dict[str, str]:
-    """The three metadata queries restricted to the given tables."""
-    v = _values(tables)
-    return {"columns": COLUMNS_SQL.format(values=v), "primary_keys": PRIMARY_KEYS_SQL.format(values=v),
-            "row_counts": ROW_COUNTS_SQL.format(values=v)}
+def data_query(schema: str, table: str) -> str:
+    """Optional data export query for one table."""
+    return "SELECT * FROM [{}].[{}];".format(schema.replace("]", "]]"), table.replace("]", "]]"))
 
 
-def data_queries_for(tables: list[ConfigTable]) -> list[tuple[str, str]]:
-    """(output file name, SELECT *) per table."""
-    return [(f"{safe_name(t.database)}.{safe_name(t.schema)}.{safe_name(t.table)}.csv",
-             f"SELECT * FROM {_bq(t.schema)}.{_bq(t.table)};") for t in tables]
+def data_file_name(database: str, schema: str, table: str) -> str:
+    """Expected name of a returned data file."""
+    return f"{database}.{schema}.{table}.csv"
 
 
-def group_pending(tables: dict[str, ConfigTable]) -> dict[tuple[str, str], list[ConfigTable]]:
-    """Pending tables grouped by (server, database), sorted."""
-    groups: dict[tuple[str, str], list[ConfigTable]] = defaultdict(list)
-    for t in tables.values():
-        if t.ddl_status == "PENDING_METADATA":
-            groups[(t.server, t.database)].append(t)
-    return {k: sorted(v, key=lambda t: (t.schema.lower(), t.table.lower())) for k, v in sorted(groups.items())}
+def pending_groups(rows: list[dict[str, Any]]) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    """(server, database) -> sorted distinct (schema, table) for PENDING_METADATA rows."""
+    groups: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
+    for r in rows:
+        if r["ddl_status"] == "PENDING_METADATA":
+            groups[(r["server"], r["database"])].add((r["schema"], r["table"]))
+    return {k: sorted(v) for k, v in sorted(groups.items())}
 
 
-def write_request(output: Path, tables: dict[str, ConfigTable]) -> Path | None:
-    """Write source_metadata_request/ for databases still pending metadata; None when nothing is pending."""
-    groups = group_pending(tables)
-    folder = output / "source_metadata_request"
+def write_metadata_request(out_dir: Path, rows: list[dict[str, Any]]) -> bool:
+    """Write source_metadata_request/ for pending databases. Returns True if written."""
+    groups = pending_groups(rows)
     if not groups:
-        return None
-    folder.mkdir(parents=True, exist_ok=True)
-    readme = [
+        return False
+    req = out_dir / "source_metadata_request"
+    req.mkdir(parents=True, exist_ok=True)
+    lines = [
         "# Config table metadata request", "",
-        "The ADF Discovery Agent found configuration (control) tables that ADF pipelines read at runtime.",
-        "To recreate them in Snowflake we need their structure. Please run the scripts below with a",
-        "**read-only** login. The scripts contain SELECT statements only.", "",
-        "## Output format", "",
-        "- Save each result as a CSV file: UTF-8, comma separated, one header row, double-quote quoting.",
-        "- Use the exact output file names given in the comment above each query.",
-        "- Return all files together in one folder.",
-        "- The data scripts (`*__data.sql`) are **optional**. Run them only if data export is approved.", "",
-        "These queries target SQL Server and Azure SQL. For Azure Synapse dedicated SQL pools the row count",
-        "query may need adjusting by the DBA.", "",
-        "## Scripts to run", "",
-    ]
-    for (server, database), group in groups.items():
-        p = prefix(server, database)
-        qs = queries_for(group)
-        lines = [f"-- Metadata request for server {server}, database {database}",
-                 f"-- Run against database: {database}", ""]
+        "The ADF Discovery Agent found control (config) tables that ADF pipelines read at runtime. "
+        "Please run the scripts below with a read-only login and return the results.", "",
+        "## What to run", "",
+        "| Server | Database | Metadata script | Optional data script | Tables |", "|---|---|---|---|---|"]
+    for (server, db), tables in groups.items():
+        p = prefix(server, db)
+        q = metadata_queries(tables)
+        meta = [f"-- ADF Discovery Agent metadata request for server {server}, database {db}",
+                f"-- Run against database: {db}", ""]
         for kind in ("columns", "primary_keys", "row_counts"):
-            lines += [f"-- Output file: {p}{SUFFIXES[kind]}", qs[kind], ""]
-        (folder / f"{p}__metadata.sql").write_text("\n".join(lines), encoding="utf-8-sig")
-        data_lines = [f"-- OPTIONAL data export for server {server}, database {database}", ""]
-        for fname, q in data_queries_for(group):
-            data_lines += [f"-- Output file: {fname}", q, ""]
-        (folder / f"{p}__data.sql").write_text("\n".join(data_lines), encoding="utf-8-sig")
-        readme += [f"### Server `{server}`, database `{database}`", "",
-                   f"- Run `{p}__metadata.sql`; save `{p}__columns.csv`, `{p}__primary_keys.csv`, "
-                   f"`{p}__row_counts.csv`.",
-                   f"- Optional: run `{p}__data.sql`; save one file per table as named in the script.",
-                   f"- Tables: {', '.join(f'{t.schema}.{t.table}' for t in group)}", ""]
-    (folder / "README.md").write_text("\n".join(readme), encoding="utf-8-sig")
-    return folder
-
-
-def _get(row: dict[str, str], key: str) -> str:
-    for k, v in row.items():
-        if k and k.strip().lower() == key.lower():
-            return (v or "").strip()
-    return ""
-
-
-def _int(v: str) -> int | None:
-    try:
-        return int(float(v))
-    except (TypeError, ValueError):
-        return None
+            meta += [f"-- Output file: {p}__{kind}.csv", q[kind]]
+        (req / f"{p}__metadata.sql").write_text("\n".join(meta), encoding="utf-8-sig")
+        data = [f"-- OPTIONAL data export for server {server}, database {db}", f"-- Run against database: {db}", ""]
+        for s, t in tables:
+            data += [f"-- Output file: {data_file_name(db, s, t)}", data_query(s, t), ""]
+        (req / f"{p}__data.sql").write_text("\n".join(data), encoding="utf-8-sig")
+        lines.append(f"| {server} | {db} | {p}__metadata.sql | {p}__data.sql | {len(tables)} |")
+    lines += [
+        "", "## Instructions", "",
+        "1. Connect to the server and database listed for each script, using a read-only login.",
+        "2. Run each `__metadata.sql` script. It contains three queries; save the result of each query to the "
+        "file named in the comment above it (`<server>__<database>__columns.csv`, `__primary_keys.csv`, "
+        "`__row_counts.csv`).",
+        "3. Optional: run each `__data.sql` script and save each result to the file named in its comment "
+        "(`<database>.<schema>.<table>.csv`). Data export is optional; skip it if the data cannot be shared.",
+        "4. CSV format: UTF-8, comma separated, one header row with the column names, values quoted with double "
+        "quotes where needed.",
+        "5. Return all files together in one folder.", "",
+        "These queries target SQL Server and Azure SQL. For Azure Synapse dedicated SQL pools the row count "
+        "query may need adjusting.", ""]
+    (req / README_NAME).write_text("\n".join(lines), encoding="utf-8-sig")
+    return True
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
+    """Read a CSV with upper-cased header names."""
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        return [{(k or "").strip().upper(): (v or "").strip() for k, v in r.items()} for r in reader]
 
 
-def load_metadata(folder: Path, tables: dict[str, ConfigTable], warnings: WarningsLog) -> None:
-    """Load returned metadata CSVs and data files into the config tables (Section 7.11.4)."""
+def _count_rows(path: Path) -> int:
+    """Number of data rows in a CSV (header excluded). Values are not retained."""
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        return max(sum(1 for _ in csv.reader(f)) - 1, 0)
+
+
+def _bool(value: str) -> bool:
+    """Interpret 1/YES/TRUE as True."""
+    return value.strip().upper() in ("1", "YES", "TRUE", "Y")
+
+
+def _num(value: str) -> Any:
+    """Integer if possible, else the original string (empty stays empty)."""
+    if value in ("", "NULL"):
+        return ""
+    try:
+        return int(float(value))
+    except ValueError:
+        return value
+
+
+def load_metadata(folder: Path, rows: list[dict[str, Any]], warnings: WarningsLog) -> list[dict[str, Any]]:
+    """Load returned metadata files, update config table rows and return config_table_columns rows."""
     folder = Path(folder)
+    files = {f.name.lower(): f for f in folder.iterdir() if f.is_file()} if folder.is_dir() else {}
     if not folder.is_dir():
         warnings.add("file", str(folder), "Source metadata folder not found")
-        return
-    files = {p.name.lower(): p for p in folder.iterdir() if p.is_file()}
-    by_db: dict[tuple[str, str], list[ConfigTable]] = defaultdict(list)
-    for t in tables.values():
-        if t.ddl_status in ("PENDING_METADATA", "METADATA_LOADED", "TABLE_NOT_FOUND_IN_METADATA"):
-            by_db[(t.server, t.database)].append(t)
-    for (server, database), group in by_db.items():
-        p = prefix(server, database).lower()
-        present = {k: files.get(p + s) for k, s in SUFFIXES.items()}
-        if not any(present.values()):
+    cache: dict[str, Any] = {}
+    column_rows: list[dict[str, Any]] = []
+
+    def kind_rows(server: str, db: str, kind: str) -> list[dict[str, str]] | None:
+        name = f"{prefix(server, db)}__{kind}.csv".lower()
+        if name not in cache:
+            cache[name] = _read_csv(files[name]) if name in files else None
+        return cache[name]
+
+    for r in rows:
+        if r["ddl_status"] not in ("PENDING_METADATA", "TABLE_NOT_FOUND_IN_METADATA", "METADATA_LOADED"):
             continue
-        data: dict[str, list[dict[str, str]]] = {}
-        for kind, path in present.items():
-            try:
-                data[kind] = _read_csv(path) if path else []
-            except Exception as exc:  # noqa: BLE001
-                warnings.add("file", path.name if path else kind, f"Could not read metadata file: {exc}")
-                data[kind] = []
-        for t in group:
-            key = (t.schema.lower(), t.table.lower())
-
-            def mine(rows: list[dict[str, str]]) -> list[dict[str, str]]:
-                return [r for r in rows if (_get(r, "TABLE_SCHEMA").lower(), _get(r, "TABLE_NAME").lower()) == key]
-
-            cols = mine(data["columns"])
-            if not cols:
-                t.ddl_status = "TABLE_NOT_FOUND_IN_METADATA"
-                t.columns, t.primary_key, t.row_count = [], [], None
-                warnings.add("file", f"{t.schema}.{t.table}",
-                             f"Config table not found in metadata provided for {server}/{database}")
-                continue
-            t.columns = []
-            for r in sorted(cols, key=lambda r: _int(_get(r, "ORDINAL_POSITION")) or 0):
-                length = _get(r, "CHARACTER_MAXIMUM_LENGTH")
-                t.columns.append({
-                    "column_name": _get(r, "COLUMN_NAME"),
-                    "ordinal_position": _int(_get(r, "ORDINAL_POSITION")),
-                    "data_type": _get(r, "DATA_TYPE"),
-                    "max_length": "MAX" if length == "-1" else _int(length),
-                    "numeric_precision": _int(_get(r, "NUMERIC_PRECISION")),
-                    "numeric_scale": _int(_get(r, "NUMERIC_SCALE")),
-                    "datetime_precision": _int(_get(r, "DATETIME_PRECISION")),
-                    "is_nullable": _get(r, "IS_NULLABLE").upper() in ("YES", "1", "TRUE"),
-                    "default_value": _get(r, "COLUMN_DEFAULT"),
-                    "is_identity": _get(r, "IS_IDENTITY") in ("1", "true", "True", "TRUE"),
-                    "identity_seed": _int(_get(r, "IDENT_SEED")),
-                    "identity_increment": _int(_get(r, "IDENT_INCR")),
-                })
-            pks = sorted(mine(data["primary_keys"]), key=lambda r: _int(_get(r, "ORDINAL_POSITION")) or 0)
-            t.primary_key = [_get(r, "COLUMN_NAME") for r in pks]
-            rc = mine(data["row_counts"])
-            t.row_count = _int(_get(rc[0], "ROW_COUNT")) if rc else None
-            t.ddl_status = "METADATA_LOADED"
-            for c in t.columns:
-                if is_sensitive(c["column_name"]):
-                    warnings.add("file", f"{t.schema}.{t.table}",
-                                 f"Column '{c['column_name']}' looks sensitive; values must not be migrated "
-                                 "without review")
-            _attach_data_file(files, t, warnings)
-
-
-def _attach_data_file(files: dict[str, Path], t: ConfigTable, warnings: WarningsLog) -> None:
-    name = f"{safe_name(t.database)}.{safe_name(t.schema)}.{safe_name(t.table)}.csv".lower()
-    path = files.get(name)
-    if not path:
-        return
-    t.data_file = path.name
-    try:
-        with open(path, encoding="utf-8-sig", newline="") as f:
-            n = max(sum(1 for _ in csv.reader(f)) - 1, 0)
-    except Exception as exc:  # noqa: BLE001
-        warnings.add("file", path.name, f"Could not read data file: {exc}")
-        return
-    if t.row_count is not None:
-        base = max(t.row_count, 1)
-        if abs(n - t.row_count) > 0.1 * base:
-            warnings.add("file", path.name,
-                         f"Data file has {n} rows but metadata row count is {t.row_count} (differs by more than 10%)")
+        cols = kind_rows(r["server"], r["database"], "columns")
+        if cols is None:
+            continue
+        key = (r["schema"].lower(), r["table"].lower())
+        mine = [c for c in cols if (c.get("TABLE_SCHEMA", "").lower(), c.get("TABLE_NAME", "").lower()) == key]
+        if not mine:
+            r["ddl_status"] = "TABLE_NOT_FOUND_IN_METADATA"
+            warnings.add("dataset", r["config_table_id"],
+                         f"Config table {r['schema']}.{r['table']} not found in metadata for database "
+                         f"{r['database']}")
+            continue
+        pks = [p for p in kind_rows(r["server"], r["database"], "primary_keys") or []
+               if (p.get("TABLE_SCHEMA", "").lower(), p.get("TABLE_NAME", "").lower()) == key]
+        pk_order = {p.get("COLUMN_NAME", "").lower(): _num(p.get("ORDINAL_POSITION", ""))
+                    for p in sorted(pks, key=lambda x: _num(x.get("ORDINAL_POSITION", "")) or 0)}
+        counts = [c for c in kind_rows(r["server"], r["database"], "row_counts") or []
+                  if (c.get("TABLE_SCHEMA", "").lower(), c.get("TABLE_NAME", "").lower()) == key]
+        r["row_count"] = _num(counts[0].get("ROW_COUNT", "")) if counts else ""
+        sensitive = []
+        mine.sort(key=lambda c: _num(c.get("ORDINAL_POSITION", "")) or 0)
+        for c in mine:
+            name = c.get("COLUMN_NAME", "")
+            length = _num(c.get("CHARACTER_MAXIMUM_LENGTH", ""))
+            is_sens = bool(SENSITIVE.search(name))
+            if is_sens:
+                sensitive.append(name)
+                warnings.add("dataset", r["config_table_id"],
+                             f"Config table column '{name}' looks sensitive; values must be handled securely")
+            ident = _bool(c.get("IS_IDENTITY", ""))
+            column_rows.append({
+                "config_table_id": r["config_table_id"], "schema": r["schema"], "table": r["table"],
+                "column_name": name, "ordinal_position": _num(c.get("ORDINAL_POSITION", "")),
+                "data_type": c.get("DATA_TYPE", ""), "max_length": "MAX" if length == -1 else length,
+                "numeric_precision": _num(c.get("NUMERIC_PRECISION", "")),
+                "numeric_scale": _num(c.get("NUMERIC_SCALE", "")),
+                "datetime_precision": _num(c.get("DATETIME_PRECISION", "")),
+                "is_nullable": _bool(c.get("IS_NULLABLE", "")),
+                "default_value": "" if c.get("COLUMN_DEFAULT", "") == "NULL" else c.get("COLUMN_DEFAULT", ""),
+                "is_identity": ident,
+                "identity_seed": _num(c.get("IDENT_SEED", "")) if ident else "",
+                "identity_increment": _num(c.get("IDENT_INCR", "")) if ident else "",
+                "is_primary_key": name.lower() in pk_order,
+                "primary_key_ordinal": pk_order.get(name.lower(), ""), "is_sensitive": is_sens})
+        r["column_count"] = len(mine)
+        r["primary_key"] = [p.get("COLUMN_NAME", "") for p in
+                            sorted(pks, key=lambda x: _num(x.get("ORDINAL_POSITION", "")) or 0)]
+        r["sensitive_columns"] = sorted(sensitive)
+        r["ddl_status"] = "METADATA_LOADED"
+        dname = data_file_name(r["database"], r["schema"], r["table"]).lower()
+        if dname in files:
+            r["data_file"] = files[dname].name
+            n = _count_rows(files[dname])
+            if isinstance(r["row_count"], int) and abs(n - r["row_count"]) > 0.1 * max(r["row_count"], 1):
+                warnings.add("dataset", r["config_table_id"],
+                             f"Data file has {n} rows but metadata row count is {r['row_count']}")
+    return column_rows
 
 
-# ---------------------------------------------------------------- source DDL
-_LEN_TYPES = {"char", "varchar", "nchar", "nvarchar", "binary", "varbinary"}
-_PREC_SCALE = {"decimal", "numeric"}
-_DT_PREC = {"datetime2", "time", "datetimeoffset"}
-
-
-def column_type(c: dict[str, Any]) -> str:
-    """T-SQL type with length / precision / scale."""
-    t = c["data_type"]
-    lt = t.lower()
-    if lt in _LEN_TYPES and c["max_length"] is not None:
+def _type_sql(c: dict[str, Any]) -> str:
+    """T-SQL data type with length, precision or scale."""
+    t = str(c["data_type"]).lower()
+    if t in LENGTH_TYPES and c["max_length"] != "":
         return f"{t}({c['max_length']})"
-    if lt in _PREC_SCALE and c["numeric_precision"] is not None:
+    if t in PRECISION_SCALE_TYPES and c["numeric_precision"] != "":
         return f"{t}({c['numeric_precision']}, {c['numeric_scale'] or 0})"
-    if lt in _DT_PREC and c["datetime_precision"] is not None:
+    if t in DATETIME_PRECISION_TYPES and c["datetime_precision"] != "":
         return f"{t}({c['datetime_precision']})"
     return t
 
 
-def build_ddl(t: ConfigTable) -> str:
-    """Reconstructed T-SQL CREATE TABLE (for reference only)."""
-    lines = []
-    for c in t.columns:
-        parts = [_bq(c["column_name"]), column_type(c)]
-        if c["is_identity"]:
-            parts.append(f"IDENTITY({c['identity_seed'] if c['identity_seed'] is not None else 1}, "
-                         f"{c['identity_increment'] if c['identity_increment'] is not None else 1})")
-        parts.append("NULL" if c["is_nullable"] else "NOT NULL")
-        if c["default_value"]:
-            parts.append(f"DEFAULT {c['default_value']}")
-        lines.append("    " + " ".join(parts))
-    if t.primary_key:
-        name = _bq(f"PK_{t.table}")
-        lines.append(f"    CONSTRAINT {name} PRIMARY KEY ({', '.join(_bq(k) for k in t.primary_key)})")
-    return ("-- RECONSTRUCTED FROM SOURCE METADATA BY ADF Discovery Agent. FOR REFERENCE ONLY.\n"
-            f"-- Source: server {t.server}, database {t.database}\n"
-            f"CREATE TABLE {_bq(t.schema)}.{_bq(t.table)} (\n" + ",\n".join(lines) + "\n);\n")
+def _q(name: str) -> str:
+    """Bracket-quote an identifier."""
+    return "[" + str(name).replace("]", "]]") + "]"
 
 
-def write_source_ddl(output: Path, tables: dict[str, ConfigTable]) -> None:
-    """Write source_ddl/<server>__<database>/<schema>.<table>.sql for every loaded table."""
-    for t in tables.values():
-        if t.ddl_status != "METADATA_LOADED":
+def write_source_ddl(out_dir: Path, rows: list[dict[str, Any]], column_rows: list[dict[str, Any]]) -> int:
+    """Write reconstructed CREATE TABLE files for METADATA_LOADED tables. Returns number written."""
+    by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for c in column_rows:
+        by_id[c["config_table_id"]].append(c)
+    n = 0
+    for r in rows:
+        if r["ddl_status"] != "METADATA_LOADED":
             continue
-        folder = output / "source_ddl" / prefix(t.server, t.database)
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{safe_name(t.schema)}.{safe_name(t.table)}.sql"
-        path.write_text(build_ddl(t), encoding="utf-8-sig")
-        t.source_ddl_file = str(path.relative_to(output)).replace("\\", "/")
+        cols = sorted(by_id[r["config_table_id"]], key=lambda c: c["ordinal_position"] or 0)
+        lines = []
+        for c in cols:
+            s = f"    {_q(c['column_name'])} {_type_sql(c)}"
+            if c["is_identity"]:
+                s += f" IDENTITY({c['identity_seed'] or 1}, {c['identity_increment'] or 1})"
+            s += " NULL" if c["is_nullable"] else " NOT NULL"
+            if c["default_value"]:
+                s += f" DEFAULT {c['default_value']}"
+            lines.append(s)
+        if r["primary_key"]:
+            lines.append(f"    CONSTRAINT {_q('PK_' + r['table'])} PRIMARY KEY ("
+                         + ", ".join(_q(k) for k in r["primary_key"]) + ")")
+        rel = Path("source_ddl") / prefix(r["server"], r["database"]) / f"{safe(r['schema'])}.{safe(r['table'])}.sql"
+        path = out_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = ("-- RECONSTRUCTED FROM SOURCE METADATA BY ADF Discovery Agent. FOR REFERENCE ONLY.\n"
+                f"-- Server: {r['server']}  Database: {r['database']}\n"
+                f"CREATE TABLE {_q(r['schema'])}.{_q(r['table'])} (\n" + ",\n".join(lines) + "\n);\n")
+        path.write_text(text, encoding="utf-8-sig")
+        r["source_ddl_file"] = rel.as_posix()
+        n += 1
+    return n
 
 
-# ---------------------------------------------------------------- live mode
 def parse_connections_yaml(path: Path) -> list[dict[str, str]]:
-    """Read connections.yaml (PyYAML when installed, otherwise a minimal parser for the documented shape)."""
-    text = Path(path).read_text(encoding="utf-8-sig")
-    try:
-        import yaml  # type: ignore
-        data = yaml.safe_load(text) or {}
-        return [dict(c) for c in data.get("connections", [])]
-    except ImportError:
-        pass
+    """Parse the simple connections.yaml format of Section 7.11.5 (no PyYAML needed)."""
     conns: list[dict[str, str]] = []
-    for raw in text.splitlines():
-        line = raw.split("#", 1)[0].rstrip()
-        if not line.strip() or line.strip() == "connections:":
+    current: dict[str, str] | None = None
+    for raw in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        line = re.sub(r"\s+#.*$", "", raw).rstrip()
+        if not line.strip() or line.strip().startswith("#") or line.strip() == "connections:":
             continue
-        s = line.strip()
-        if s.startswith("- "):
-            conns.append({})
-            s = s[2:]
-        if ":" in s and conns:
-            k, _, v = s.partition(":")
-            conns[-1][k.strip()] = v.strip().strip("'\"")
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            current = {}
+            conns.append(current)
+            stripped = stripped[2:].strip()
+        if ":" in stripped and current is not None:
+            k, v = stripped.split(":", 1)
+            current[k.strip()] = v.strip().strip('"').strip("'")
     return conns
 
 
-def _connect(conn: dict[str, str]):
+def run_live_metadata(yaml_path: Path, rows: list[dict[str, Any]], out_dir: Path, export_data: bool,
+                      warnings: WarningsLog) -> Path:
+    """Read metadata directly from source databases (read-only SELECTs) into <output>/source_metadata/."""
     try:
-        import pyodbc  # type: ignore
+        import pyodbc
     except ImportError as exc:
-        raise SystemExit("Live metadata mode requires pyodbc and an installed ODBC driver "
-                         "(pip install pyodbc).") from exc
-    auth = conn.get("authentication", "ActiveDirectoryInteractive")
-    parts = [f"DRIVER={{{conn.get('driver', 'ODBC Driver 18 for SQL Server')}}}",
-             f"SERVER={conn['server']}", f"DATABASE={conn['database']}", "Encrypt=yes",
-             "ApplicationIntent=ReadOnly"]
-    if auth == "SqlPassword":
-        user = os.environ.get(conn.get("username_env", ""), "")
-        pwd = os.environ.get(conn.get("password_env", ""), "")
-        if not user or not pwd:
-            raise SystemExit(f"Credentials for {conn['server']}/{conn['database']} not found in the "
-                             "environment variables named in connections.yaml.")
-        parts += [f"UID={user}", f"PWD={pwd}"]
-    else:
-        parts.append(f"Authentication={auth}")
-    cnx = pyodbc.connect(";".join(parts), timeout=60, readonly=True)
-    cnx.timeout = 60
-    return cnx
+        raise SystemExit("--live-metadata requires the 'pyodbc' package and an installed ODBC driver.") from exc
+    target = out_dir / "source_metadata"
+    target.mkdir(parents=True, exist_ok=True)
+    groups = pending_groups(rows)
+    for conn_def in parse_connections_yaml(yaml_path):
+        server, db = conn_def.get("server", ""), conn_def.get("database", "")
+        tables = next((v for (s, d), v in groups.items() if s.lower() == server.lower() and d.lower() == db.lower()),
+                      None)
+        if not tables:
+            continue
+        parts = [f"DRIVER={{{conn_def.get('driver', 'ODBC Driver 18 for SQL Server')}}}", f"SERVER={server}",
+                 f"DATABASE={db}", "Encrypt=yes"]
+        auth = conn_def.get("authentication", "ActiveDirectoryInteractive")
+        if auth == "SqlPassword":
+            parts += [f"UID={os.environ.get(conn_def.get('username_env', ''), '')}",
+                      f"PWD={os.environ.get(conn_def.get('password_env', ''), '')}"]
+        else:
+            parts.append(f"Authentication={auth}")
+        try:
+            conn = pyodbc.connect(";".join(parts), readonly=True, timeout=60)
+        except Exception as exc:  # message may contain server name only; never the connection string
+            warnings.add("linkedService", f"{server}/{db}", f"Live metadata connection failed: {type(exc).__name__}")
+            continue
+        log.info("Reading live metadata from %s / %s", server, db)
+        try:
+            conn.timeout = 60
+            p = prefix(server, db)
+            for kind, sql in metadata_queries(tables).items():
+                _export(conn, sql, target / f"{p}__{kind}.csv")
+            if export_data:
+                for s, t in tables:
+                    _export(conn, data_query(s, t), target / data_file_name(db, s, t))
+        except Exception as exc:
+            warnings.add("linkedService", f"{server}/{db}", f"Live metadata query failed: {type(exc).__name__}")
+        finally:
+            conn.close()
+    return target
 
 
-def _write_cursor_csv(cursor, path: Path) -> None:
-    cols = [d[0] for d in cursor.description]
-    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+def _export(conn: Any, sql: str, path: Path) -> None:
+    """Run one SELECT and write the result as CSV."""
+    if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
+        raise ValueError("Only SELECT statements are allowed")
+    cur = conn.cursor()
+    cur.execute(sql)
+    headers = [d[0] for d in cur.description]
+    with path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f, quoting=csv.QUOTE_MINIMAL)
-        w.writerow(cols)
-        for row in cursor.fetchall():
+        w.writerow(headers)
+        for row in cur.fetchall():
             w.writerow(["" if v is None else v for v in row])
 
-
-def run_live(connections_file: Path, output: Path, tables: dict[str, ConfigTable], warnings: WarningsLog,
-             export_data: bool = False, connect=_connect) -> Path:
-    """Run the metadata (and optionally data) SELECTs live and write CSVs into <output>/source_metadata/."""
-    folder = output / "source_metadata"
-    folder.mkdir(parents=True, exist_ok=True)
-    conns = {(c.get("server", "").lower(), c.get("database", "").lower()): c
-             for c in parse_connections_yaml(connections_file)}
-    for (server, database), group in group_pending(tables).items():
-        conn = conns.get((server.lower(), database.lower()))
-        if not conn:
-            log.info("No live connection defined for %s/%s; it stays pending", server, database)
-            continue
-        p = prefix(server, database)
-        try:
-            cnx = connect(conn)
-            cur = cnx.cursor()
-            for kind, q in queries_for(group).items():
-                cur.execute(q)
-                _write_cursor_csv(cur, folder / f"{p}{SUFFIXES[kind]}")
-            if export_data:
-                for fname, q in data_queries_for(group):
-                    cur.execute(q)
-                    _write_cursor_csv(cur, folder / fname)
-            cnx.close()
-        except SystemExit:
-            raise
-        except Exception as exc:  # noqa: BLE001 - never log the connection string
-            warnings.add("file", f"{server}/{database}", f"Live metadata query failed: {type(exc).__name__}")
-    return folder

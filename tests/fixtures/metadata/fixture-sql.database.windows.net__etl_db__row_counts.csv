@@ -1,2 +1,3 @@
 TABLE_SCHEMA,TABLE_NAME,ROW_COUNT
-etl,config,10
+etl,config,3
+dbo,watermark,1

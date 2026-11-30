@@ -2,7 +2,7 @@
   "name": "TR_Blob",
   "properties": {
     "type": "BlobEventsTrigger",
-    "runtimeState": "Stopped",
+    "runtimeState": "Started",
     "pipelines": [
       {
         "pipelineReference": {
@@ -12,7 +12,7 @@
       }
     ],
     "typeProperties": {
-      "blobPathBeginsWith": "/landing/blobs/in/",
+      "blobPathBeginsWith": "/in/blobs/",
       "blobPathEndsWith": ".csv",
       "events": [
         "Microsoft.Storage.BlobCreated"

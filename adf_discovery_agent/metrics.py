@@ -1,116 +1,51 @@
-"""Computes every reported figure once so all reports show identical numbers (Section 7.8)."""
+"""Computes every report figure once (Section 7.8); all writers use the same Metrics object."""
+
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any
 
-from . import __version__
-from .config_tables import ConfigTable
-from .inventory import Inventory
-from .models import Estate
-from .warnings_log import WarningsLog
+EVENT_TRIGGER_TYPES = {"BlobEventsTrigger", "CustomEventsTrigger"}
 
 
-def pct(part: int | float, whole: int | float) -> float:
-    """Percentage (0-100) as a float; 0 when whole is 0."""
-    return 100.0 * part / whole if whole else 0.0
-
-
-def whole_pct(part: int | float, whole: int | float) -> int:
-    """Percentage rounded half up to a whole number."""
-    return int(pct(part, whole) + 0.5)
-
-
-def fmt_int(n: int) -> str:
-    """Thousands separators, e.g. 3,870."""
-    return f"{n:,}"
-
-
-def warning_kind(message: str) -> str:
-    """Plain-language family of a warning message, used for summaries."""
-    m = message.lower()
-    rules = [
-        ("could not parse", "unparseable files"),
-        ("unresolved", "unresolved (expression-based) references"),
-        ("dataset", "missing dataset references"),
-        ("linked service '", "missing linked service references"),
-        ("integration runtime", "missing integration runtimes"),
-        ("referenced pipeline", "missing pipeline references"),
-        ("data flow", "missing data flow references"),
-        ("unknown activity type", "unknown activity types"),
-        ("unknown linked service type", "unknown linked service types"),
-        ("cycle", "dependency cycles"),
-        ("dependency on unknown", "dependencies on unknown activities"),
-        ("config table", "config tables that could not be identified"),
-        ("sensitive", "sensitive config table columns"),
-        ("truncated", "values truncated for Excel"),
-    ]
-    for key, label in rules:
-        if key in m:
-            return label
-    return "other issues"
-
-
-REASON_TEXT = {
-    "onprem_source": "on-prem sources", "deep_nesting": "deep nesting", "many_activities": "large activity counts",
-    "moderate_activities": "moderate activity counts", "has_container": "container activities",
-    "calls_children": "child pipeline calls", "external_call": "external calls",
-    "error_handling_path": "error-handling paths", "simple": "simple structure",
-}
-
-
-def reason_text(reason: str) -> str:
-    """Readable text for a complexity reason code."""
-    if reason.startswith("complex_activity:"):
-        t = reason.split(":", 1)[1]
-        return "data flow activities" if t == "ExecuteDataFlow" else f"{t} activities"
-    return REASON_TEXT.get(reason, reason)
-
-
-@dataclass
-class ReportOptions:
-    """Report branding and header values from the command line."""
-
-    client_name: str = ""
-    project_name: str = "ADF Migration Discovery"
-    prepared_by: str = ""
-    classification: str = "Confidential"
-    logo: str = ""
-    accent_color: str = "#1F4E79"
+def pct(part: int, whole: int) -> float:
+    """Percentage rounded to one decimal place."""
+    return round(100.0 * part / whole, 1) if whole else 0.0
 
 
 @dataclass
 class Metrics:
-    """All figures shown in summary.md, the HTML report and the Excel Summary sheet."""
+    """All shared report metrics."""
 
-    input_path: str = ""
-    scan_timestamp: str = ""
-    agent_version: str = __version__
-    totals: dict[str, int] = field(default_factory=dict)
-    activity_types: list[tuple[str, int]] = field(default_factory=list)
-    categories: list[tuple[str, int]] = field(default_factory=list)
+    scan: dict[str, str] = field(default_factory=dict)
+    totals: list[tuple[str, int]] = field(default_factory=list)
+    kpis: list[tuple[str, Any]] = field(default_factory=list)
+    activity_type_counts: list[tuple[str, int]] = field(default_factory=list)
+    category_counts: list[tuple[str, int]] = field(default_factory=list)
+    pipeline_count: int = 0
+    activity_count: int = 0
     onprem_pipelines: list[str] = field(default_factory=list)
-    onprem_pct: int = 0
+    onprem_pct: float = 0.0
     onprem_linked_services: list[tuple[str, int]] = field(default_factory=list)
     no_trigger_total: int = 0
     no_trigger_called: int = 0
     possibly_unused: list[str] = field(default_factory=list)
-    complexity: dict[str, int] = field(default_factory=dict)
-    complexity_pct: dict[str, int] = field(default_factory=dict)
+    complexity: list[tuple[str, int, float]] = field(default_factory=list)
     complexity_reasons: list[tuple[str, int]] = field(default_factory=list)
     high_reasons: list[tuple[str, int]] = field(default_factory=list)
-    call_chains: list[tuple[str, list[str]]] = field(default_factory=list)
     distinct_fingerprints: int = 0
     top10: list[dict[str, Any]] = field(default_factory=list)
-    top10_coverage: int = 0
+    top10_coverage: float = 0.0
     single_pipeline_fingerprints: int = 0
+    pattern_rank: dict[str, int] = field(default_factory=dict)
+    fingerprint_of: dict[str, str] = field(default_factory=dict)
     triggers_by_type: list[tuple[str, int]] = field(default_factory=list)
     triggers_by_state: list[tuple[str, int]] = field(default_factory=list)
     trigger_frequencies: list[tuple[str, int]] = field(default_factory=list)
     stopped_triggers: list[str] = field(default_factory=list)
     event_triggers: list[str] = field(default_factory=list)
+    call_chains: list[tuple[str, list[str]]] = field(default_factory=list)
     config_total: int = 0
     config_by_role: list[tuple[str, int]] = field(default_factory=list)
     config_by_status: list[tuple[str, int]] = field(default_factory=list)
@@ -120,82 +55,74 @@ class Metrics:
     pending_databases: list[str] = field(default_factory=list)
     warnings_total: int = 0
     warnings_by_type: list[tuple[str, int]] = field(default_factory=list)
-    warnings_by_kind: list[tuple[str, int]] = field(default_factory=list)
-
-    def kpis(self) -> list[tuple[str, int, bool]]:
-        """The eight headline KPIs as (label, value, is_percent)."""
-        return [
-            ("Pipelines", self.totals.get("pipelines", 0), False),
-            ("Activities", self.totals.get("activities_total", 0), False),
-            ("Linked services", self.totals.get("linked_services", 0), False),
-            ("Triggers", self.totals.get("triggers", 0), False),
-            ("Distinct patterns", self.distinct_fingerprints, False),
-            ("Top 10 pattern coverage (%)", self.top10_coverage, True),
-            ("On-prem pipelines", len(self.onprem_pipelines), False),
-            ("Possibly unused pipelines", len(self.possibly_unused), False),
-        ]
-
-    @staticmethod
-    def kpi_text(value: int, is_percent: bool) -> str:
-        """Display text for a KPI value."""
-        return f"{value}%" if is_percent else fmt_int(value)
 
 
-def _ordered(counter: Counter) -> list[tuple[str, int]]:
-    return sorted(counter.items(), key=lambda kv: (-kv[1], str(kv[0])))
+def _sorted_counts(c: Counter) -> list[tuple[str, int]]:
+    """Counter items sorted by count descending, then name."""
+    return sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
-def compute_metrics(estate: Estate, inv: Inventory, config_tables: dict[str, ConfigTable], warnings: WarningsLog,
-                    metadata_request_generated: bool, scan_time: datetime | None = None) -> Metrics:
-    """Build the shared Metrics object from the inventory, config tables and warnings."""
-    m = Metrics(input_path=estate.input_path,
-                scan_timestamp=(scan_time or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M:%S UTC"))
-    n_pl = len(inv.pipelines)
-    m.totals = {
-        "pipelines": n_pl, "activities_top_level": sum(r["top_level_activity_count"] for r in inv.pipelines),
-        "activities_total": len(inv.activities), "datasets": len(estate.datasets),
-        "linked_services": len(estate.linked_services), "integration_runtimes": len(estate.integration_runtimes),
-        "triggers": len(estate.triggers), "dataflows": len(estate.dataflows),
-    }
-    m.activity_types = _ordered(Counter(a["activity_type"] for a in inv.activities))
-    m.categories = _ordered(Counter(c["category"] for c in inv.connections))
-    m.onprem_pipelines = sorted(r["pipeline_name"] for r in inv.pipelines if r["uses_onprem"])
-    m.onprem_pct = whole_pct(len(m.onprem_pipelines), n_pl)
-    m.onprem_linked_services = [(c["linked_service_name"], c["pipeline_count"]) for c in inv.connections
-                                if c["is_onprem"]]
-    no_trig = [r for r in inv.pipelines if not r["has_trigger"]]
+def compute_metrics(data: dict[str, list[dict[str, Any]]], repo_counts: dict[str, int], scan: dict[str, str],
+                    request_generated: bool) -> Metrics:
+    """Compute all metrics from the output rows (the same rows written to CSV)."""
+    m = Metrics(scan=scan)
+    pls, acts, conns, trigs = data["pipelines"], data["activities"], data["connections"], data["triggers"]
+    pats, cfg, warns = data["patterns"], data["config_tables"], data["warnings"]
+    m.pipeline_count, m.activity_count = len(pls), len(acts)
+    top_level = sum(p["top_level_activity_count"] for p in pls)
+    m.totals = [("Pipelines", len(pls)), ("Activities (top-level)", top_level), ("Activities (total)", len(acts)),
+                ("Datasets", repo_counts["datasets"]), ("Linked services", len(conns)),
+                ("Integration runtimes", repo_counts["integration_runtimes"]), ("Triggers", len(trigs)),
+                ("Data flows", repo_counts["dataflows"])]
+    m.activity_type_counts = _sorted_counts(Counter(a["activity_type"] for a in acts))
+    m.category_counts = _sorted_counts(Counter(c["category"] for c in conns))
+    m.onprem_pipelines = sorted(p["pipeline_name"] for p in pls if p["uses_onprem"])
+    m.onprem_pct = pct(len(m.onprem_pipelines), len(pls))
+    m.onprem_linked_services = [(c["linked_service_name"], c["pipeline_count"]) for c in conns if c["is_onprem"]]
+    no_trig = [p for p in pls if not p["has_trigger"]]
     m.no_trigger_total = len(no_trig)
-    m.no_trigger_called = sum(1 for r in no_trig if r["called_by_pipelines"])
-    m.possibly_unused = sorted(r["pipeline_name"] for r in inv.pipelines if r["possibly_unused"])
-    cx = Counter(r["complexity"] for r in inv.pipelines)
-    m.complexity = {k: cx.get(k, 0) for k in ("Low", "Medium", "High")}
-    m.complexity_pct = {k: whole_pct(v, n_pl) for k, v in m.complexity.items()}
-    m.complexity_reasons = _ordered(Counter(x for r in inv.pipelines for x in r["complexity_reasons"]))
-    m.high_reasons = _ordered(Counter(x for r in inv.pipelines if r["complexity"] == "High"
-                                      for x in r["complexity_reasons"]))
-    m.call_chains = [(r["pipeline_name"], r["calls_pipelines"]) for r in inv.pipelines
-                     if r["calls_pipelines"] and not r["called_by_pipelines"]]
-    m.distinct_fingerprints = len(inv.patterns)
-    m.top10 = inv.patterns[:10]
-    m.top10_coverage = whole_pct(sum(p["pipeline_count"] for p in m.top10), n_pl)
-    m.single_pipeline_fingerprints = sum(1 for p in inv.patterns if p["pipeline_count"] == 1)
-    m.triggers_by_type = _ordered(Counter(t["trigger_type"] for t in inv.triggers))
-    m.triggers_by_state = _ordered(Counter(t["runtime_state"] or "(not set)" for t in inv.triggers))
-    m.trigger_frequencies = _ordered(Counter(
-        f"{t['interval'] or 1} {t['frequency']}" for t in inv.triggers if t["frequency"]))
-    m.stopped_triggers = sorted(t["trigger_name"] for t in inv.triggers if t["runtime_state"] == "Stopped")
-    m.event_triggers = sorted(t["trigger_name"] for t in inv.triggers
-                              if t["trigger_type"] in ("BlobEventsTrigger", "CustomEventsTrigger"))
-    m.config_total = len(config_tables)
-    m.config_by_role = _ordered(Counter(r for t in config_tables.values() for r in t.roles))
-    m.config_by_status = _ordered(Counter(t.ddl_status for t in config_tables.values()))
-    m.config_sensitive_tables = sum(1 for t in config_tables.values() if t.sensitive_columns)
-    m.config_dependent_pipelines = len({p for t in config_tables.values() for p in t.pipelines})
-    m.metadata_request_generated = metadata_request_generated
-    m.pending_databases = sorted({f"{t.server} / {t.database}" for t in config_tables.values()
-                                  if t.ddl_status == "PENDING_METADATA"})
-    items = warnings.items
-    m.warnings_total = len(items)
-    m.warnings_by_type = _ordered(Counter(w.object_type for w in items))
-    m.warnings_by_kind = _ordered(Counter(warning_kind(w.message) for w in items))
+    m.no_trigger_called = sum(1 for p in no_trig if p["called_by_pipelines"])
+    m.possibly_unused = sorted(p["pipeline_name"] for p in pls if p["possibly_unused"])
+    cx = Counter(p["complexity"] for p in pls)
+    m.complexity = [(k, cx.get(k, 0), pct(cx.get(k, 0), len(pls))) for k in ("Low", "Medium", "High")]
+    m.complexity_reasons = _sorted_counts(Counter(r for p in pls for r in p["complexity_reasons"]))
+    m.high_reasons = _sorted_counts(Counter(r for p in pls if p["complexity"] == "High"
+                                            for r in p["complexity_reasons"]))
+    m.distinct_fingerprints = len(pats)
+    m.top10 = pats[:10]
+    m.top10_coverage = m.top10[-1]["cumulative_percent"] if m.top10 else 0.0
+    m.single_pipeline_fingerprints = sum(1 for p in pats if p["pipeline_count"] == 1)
+    rank = {p["fingerprint_id"]: p["rank"] for p in pats}
+    m.fingerprint_of = {f["pipeline_name"]: f["fingerprint_id"] for f in data["fingerprints"]}
+    m.pattern_rank = {n: rank[f] for n, f in m.fingerprint_of.items()}
+    m.triggers_by_type = _sorted_counts(Counter(t["trigger_type"] for t in trigs))
+    m.triggers_by_state = _sorted_counts(Counter(t["runtime_state"] or "(not set)" for t in trigs))
+    m.trigger_frequencies = _sorted_counts(Counter(t["frequency"] for t in trigs if t["frequency"]))
+    m.stopped_triggers = sorted(t["trigger_name"] for t in trigs if t["runtime_state"] == "Stopped")
+    m.event_triggers = sorted(t["trigger_name"] for t in trigs if t["trigger_type"] in EVENT_TRIGGER_TYPES)
+    m.call_chains = [(p["pipeline_name"], p["calls_pipelines"]) for p in pls
+                     if p["calls_pipelines"] and not p["called_by_pipelines"]]
+    m.config_total = len(cfg)
+    m.config_by_role = _sorted_counts(Counter(r for c in cfg for r in c["roles"]))
+    m.config_by_status = _sorted_counts(Counter(c["ddl_status"] for c in cfg))
+    m.config_sensitive_tables = sum(1 for c in cfg if c["sensitive_columns"])
+    m.config_dependent_pipelines = len({p for c in cfg for p in c["pipelines"]})
+    m.metadata_request_generated = request_generated
+    m.pending_databases = sorted({f"{c['server']} / {c['database']}" for c in cfg
+                                  if c["ddl_status"] == "PENDING_METADATA"})
+    m.warnings_total = len(warns)
+    m.warnings_by_type = _sorted_counts(Counter(w["object_type"] for w in warns))
+    m.kpis = [("Pipelines", len(pls)), ("Activities", len(acts)), ("Linked services", len(conns)),
+              ("Triggers", len(trigs)), ("Distinct patterns", len(pats)),
+              ("Top 10 pattern coverage (%)", m.top10_coverage), ("On-prem pipelines", len(m.onprem_pipelines)),
+              ("Possibly unused pipelines", len(m.possibly_unused))]
     return m
+
+
+def fmt_num(value: Any) -> str:
+    """Format a KPI value for text reports: thousands separators; one decimal for floats."""
+    if isinstance(value, float):
+        return f"{value:,.1f}"
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)

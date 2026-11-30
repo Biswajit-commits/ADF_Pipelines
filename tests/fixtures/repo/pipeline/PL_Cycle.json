@@ -1,0 +1,46 @@
+{
+  "name": "PL_Cycle",
+  "properties": {
+    "activities": [
+      {
+        "name": "A",
+        "type": "Wait",
+        "dependsOn": [
+          {
+            "activity": "B",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {}
+      },
+      {
+        "name": "B",
+        "type": "Wait",
+        "dependsOn": [
+          {
+            "activity": "A",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {}
+      },
+      {
+        "name": "C",
+        "type": "Wait",
+        "dependsOn": [
+          {
+            "activity": "Nope",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "typeProperties": {}
+      }
+    ]
+  }
+}

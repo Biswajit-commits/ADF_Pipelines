@@ -1,9 +1,9 @@
 {
   "name": "DS_MissingLS",
   "properties": {
-    "type": "DelimitedText",
+    "type": "AzureSqlTable",
     "linkedServiceName": {
-      "referenceName": "LS_DoesNotExist",
+      "referenceName": "LS_Nope",
       "type": "LinkedServiceReference"
     },
     "typeProperties": {}

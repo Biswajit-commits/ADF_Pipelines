@@ -3,45 +3,28 @@
   "properties": {
     "activities": [
       {
-        "name": "RunChild",
+        "name": "RunSales",
         "type": "ExecutePipeline",
         "dependsOn": [],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
         "typeProperties": {
           "pipeline": {
-            "referenceName": "PL_Simple_Low",
+            "referenceName": "PL_Load_Sales",
             "type": "PipelineReference"
           },
-          "waitOnCompletion": true
+          "waitOnCompletion": false
         }
       },
       {
-        "name": "RunDataFlow",
-        "type": "ExecuteDataFlow",
-        "dependsOn": [
-          {
-            "activity": "RunChild",
-            "dependencyConditions": [
-              "Succeeded"
-            ]
-          }
-        ],
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0
-        },
+        "name": "RunGhost",
+        "type": "ExecutePipeline",
+        "dependsOn": [],
         "typeProperties": {
-          "dataflow": {
-            "referenceName": "DF_One",
-            "type": "DataFlowReference"
+          "pipeline": {
+            "referenceName": "PL_Ghost",
+            "type": "PipelineReference"
           }
         }
       }
-    ],
-    "parameters": {},
-    "variables": {}
+    ]
   }
 }

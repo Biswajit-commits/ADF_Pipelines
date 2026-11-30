@@ -1,7 +1,7 @@
 TABLE_SCHEMA,TABLE_NAME,COLUMN_NAME,ORDINAL_POSITION,DATA_TYPE,CHARACTER_MAXIMUM_LENGTH,NUMERIC_PRECISION,NUMERIC_SCALE,DATETIME_PRECISION,IS_NULLABLE,COLUMN_DEFAULT,IS_IDENTITY,IDENT_SEED,IDENT_INCR
 etl,config,id,1,int,,10,0,,NO,,1,1,1
-etl,config,table_name,2,nvarchar,-1,,,,NO,,0,,
-etl,config,api_token,3,varchar,100,,,,YES,,0,,
-etl,config,load_flag,4,bit,,,,,NO,((1)),0,,
-etl,config,amount,5,decimal,,18,2,,YES,,0,,
-etl,config,updated_at,6,datetime2,,,,7,YES,(sysutcdatetime()),0,,
+etl,config,table_name,2,nvarchar,128,,,,NO,,0,,
+etl,config,api_password,3,nvarchar,-1,,,,YES,,0,,
+etl,config,amount,4,decimal,,18,2,,YES,((0)),0,,
+etl,config,is_active,5,bit,,,,,NO,((1)),0,,
+dbo,watermark,last_value,1,datetime2,,,,7,YES,,0,,

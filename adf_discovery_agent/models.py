@@ -1,8 +1,9 @@
-"""Dataclasses describing the parsed ADF estate."""
+"""Dataclasses for parsed ADF objects and output column contracts."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 UNRESOLVED = "UNRESOLVED"
 AUTO_IR = "AutoResolveIntegrationRuntime"
@@ -10,7 +11,7 @@ AUTO_IR = "AutoResolveIntegrationRuntime"
 
 @dataclass
 class Dependency:
-    """A dependsOn entry: the upstream activity and its conditions."""
+    """A dependsOn entry of an activity."""
 
     activity: str
     conditions: list[str]
@@ -18,7 +19,7 @@ class Dependency:
 
 @dataclass
 class Activity:
-    """One activity at any nesting depth."""
+    """One ADF activity, possibly nested inside a container."""
 
     name: str
     type: str
@@ -26,42 +27,34 @@ class Activity:
     depends_on: list[Dependency] = field(default_factory=list)
     timeout: str = ""
     retry: str = ""
+    state: str = "Active"
+    on_inactive_mark_as: str = ""
     type_properties: dict[str, Any] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
-    parent_activity: str = ""
+    parent: str = ""
     branch: str = ""
     nesting_depth: int = 0
-    # Inner activity lists for containers: (branch, activities), branch values per spec 6.3.
+    # (branch, activities) for containers; Switch cases use "case:<value>".
     inner: list[tuple[str, list["Activity"]]] = field(default_factory=list)
-    is_sequential: bool | None = None
-    batch_count: Any = None
-    case_count: int | None = None
-    # References (6.4); expression references are stored as UNRESOLVED.
-    input_datasets: list[str] = field(default_factory=list)
-    output_datasets: list[str] = field(default_factory=list)
-    dataset: str = ""
-    linked_service: str = ""
-    child_pipeline: str = ""
-    wait_on_completion: bool | None = None
-    dataflow_name: str = ""
-    # Filled by the resolver / fingerprint step.
     level: int = 0
-    dependency_prefix: str = ""
-    short_label: str = ""
+    # Filled by the resolver.
+    source_datasets: list[str] = field(default_factory=list)
+    sink_datasets: list[str] = field(default_factory=list)
     linked_services: list[str] = field(default_factory=list)
     source_category: str = ""
     sink_category: str = ""
     uses_onprem: bool = False
-
-    @property
-    def is_container(self) -> bool:
-        """True for ForEach, Until, IfCondition and Switch."""
-        return self.type in ("ForEach", "Until", "IfCondition", "Switch")
+    child_pipeline: str = ""
+    wait_on_completion: Optional[bool] = None
+    dataflow_name: str = ""
+    is_sequential: Optional[bool] = None
+    batch_count: Any = None
+    case_count: int = 0
 
 
 @dataclass
 class Pipeline:
-    """A pipeline and its top-level activity list."""
+    """One ADF pipeline."""
 
     name: str
     folder: str = ""
@@ -70,36 +63,23 @@ class Pipeline:
     variables: list[str] = field(default_factory=list)
     concurrency: Any = None
     activities: list[Activity] = field(default_factory=list)
-    source_file: str = ""
-
-    def all_activities(self) -> list[Activity]:
-        """Every activity, depth first, in document order."""
-        out: list[Activity] = []
-
-        def walk(acts: list[Activity]) -> None:
-            for a in acts:
-                out.append(a)
-                for _, inner in a.inner:
-                    walk(inner)
-
-        walk(self.activities)
-        return out
+    file_path: str = ""
 
 
 @dataclass
 class Dataset:
-    """A dataset and the linked service behind it."""
+    """One ADF dataset."""
 
     name: str
     type: str = ""
-    linked_service: str = ""
+    linked_service: Optional[str] = None
     has_parameters: bool = False
     type_properties: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class LinkedService:
-    """A linked service (connection)."""
+    """One ADF linked service. type_properties is kept in memory only and never written out."""
 
     name: str
     type: str = ""
@@ -111,15 +91,15 @@ class LinkedService:
 
 @dataclass
 class IntegrationRuntime:
-    """An integration runtime (SelfHosted, Managed, or Unknown)."""
+    """One ADF integration runtime."""
 
     name: str
-    type: str = "Managed"
+    type: str = ""
 
 
 @dataclass
 class Trigger:
-    """A trigger and the pipelines it starts."""
+    """One ADF trigger."""
 
     name: str
     type: str = ""
@@ -131,13 +111,11 @@ class Trigger:
     time_zone: str = ""
     schedule_details: str = ""
     event_details: str = ""
-    delay: str = ""
-    max_concurrency: str = ""
 
 
 @dataclass
 class DataFlow:
-    """A mapping data flow (counts only)."""
+    """One ADF mapping data flow."""
 
     name: str
     type: str = ""
@@ -147,14 +125,54 @@ class DataFlow:
 
 
 @dataclass
-class Estate:
-    """Everything loaded from the ADF repository."""
+class Repo:
+    """All objects loaded from an ADF Git repository."""
 
-    input_path: str = ""
+    root: str
     pipelines: dict[str, Pipeline] = field(default_factory=dict)
     datasets: dict[str, Dataset] = field(default_factory=dict)
     linked_services: dict[str, LinkedService] = field(default_factory=dict)
     integration_runtimes: dict[str, IntegrationRuntime] = field(default_factory=dict)
     triggers: dict[str, Trigger] = field(default_factory=dict)
     dataflows: dict[str, DataFlow] = field(default_factory=dict)
-    folders_scanned: dict[str, int] = field(default_factory=dict)
+
+
+PIPELINE_COLUMNS = [
+    "pipeline_name", "folder", "total_activity_count", "top_level_activity_count", "max_nesting_depth",
+    "activity_types", "parameter_count", "parameter_names", "variable_count", "calls_pipelines",
+    "called_by_pipelines", "triggers", "has_trigger", "uses_onprem", "uses_dataflow", "linked_services_used",
+    "possibly_unused", "complexity", "complexity_reasons",
+]
+ACTIVITY_COLUMNS = [
+    "pipeline_name", "activity_name", "activity_type", "short_label", "parent_activity", "branch",
+    "nesting_depth", "level", "depends_on", "dependency_prefix", "source_datasets", "sink_datasets",
+    "linked_services", "source_category", "sink_category", "child_pipeline", "wait_on_completion",
+    "dataflow_name", "is_sequential", "batch_count", "timeout", "retry", "state", "on_inactive_mark_as",
+]
+CONNECTION_COLUMNS = [
+    "linked_service_name", "linked_service_type", "category", "integration_runtime", "integration_runtime_type",
+    "is_onprem", "is_parameterized", "uses_key_vault", "dataset_count", "pipeline_count", "pipelines",
+]
+TRIGGER_COLUMNS = [
+    "trigger_name", "trigger_type", "runtime_state", "pipelines", "frequency", "interval", "start_time",
+    "time_zone", "schedule_details", "event_details",
+]
+WARNING_COLUMNS = ["object_type", "object_name", "pipeline_name", "message"]
+FINGERPRINT_COLUMNS = ["pipeline_name", "fingerprint_id", "fingerprint_text", "activity_count", "max_nesting_depth"]
+PATTERN_COLUMNS = [
+    "rank", "fingerprint_id", "fingerprint_text", "pipeline_count", "percent_of_pipelines",
+    "cumulative_percent", "example_pipelines", "uses_onprem_count",
+]
+CONFIG_TABLE_COLUMNS = [
+    "config_table_id", "linked_service", "linked_service_type", "server", "database", "schema", "table",
+    "source_procedure", "access_methods", "roles", "lookup_activities", "pipelines", "pipeline_count",
+    "sample_query", "column_count", "row_count", "primary_key", "sensitive_columns", "ddl_status",
+    "source_ddl_file", "data_file",
+]
+CONFIG_COLUMN_COLUMNS = [
+    "config_table_id", "schema", "table", "column_name", "ordinal_position", "data_type", "max_length",
+    "numeric_precision", "numeric_scale", "datetime_precision", "is_nullable", "default_value", "is_identity",
+    "identity_seed", "identity_increment", "is_primary_key", "primary_key_ordinal", "is_sensitive",
+]
+# Columns whose values are kept in the order given (not sorted) when joined.
+ORDERED_LIST_COLUMNS = {"primary_key"}

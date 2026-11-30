@@ -5,20 +5,20 @@
     "typeProperties": {
       "sources": [
         {
-          "name": "src"
+          "name": "s"
         }
       ],
       "sinks": [
         {
-          "name": "snk"
+          "name": "k"
         }
       ],
       "transformations": [
         {
-          "name": "t1"
+          "name": "a"
         },
         {
-          "name": "t2"
+          "name": "b"
         }
       ]
     }

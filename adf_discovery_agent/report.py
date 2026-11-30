@@ -1,106 +1,172 @@
 """Writes the CSV inventory files and summary.md."""
+
 from __future__ import annotations
 
 import csv
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
+from . import models as M
 from .findings import key_findings
-from .inventory import UNSORTED_LIST_COLUMNS
-from .metrics import Metrics, fmt_int, reason_text
+from .metrics import Metrics, fmt_num
 
-ENCODING = "utf-8-sig"
+CSV_FILES: list[tuple[str, str, list[str]]] = [
+    ("pipelines", "pipeline_inventory.csv", M.PIPELINE_COLUMNS),
+    ("activities", "activity_inventory.csv", M.ACTIVITY_COLUMNS),
+    ("connections", "connection_inventory.csv", M.CONNECTION_COLUMNS),
+    ("triggers", "trigger_inventory.csv", M.TRIGGER_COLUMNS),
+    ("warnings", "warnings.csv", M.WARNING_COLUMNS),
+    ("fingerprints", "pipeline_fingerprints.csv", M.FINGERPRINT_COLUMNS),
+    ("patterns", "pattern_candidates.csv", M.PATTERN_COLUMNS),
+    ("config_tables", "config_tables.csv", M.CONFIG_TABLE_COLUMNS),
+    ("config_columns", "config_table_columns.csv", M.CONFIG_COLUMN_COLUMNS),
+]
+
+# Column definitions used by the Excel Read Me sheet and the HTML appendix.
+COLUMN_DOCS: dict[str, str] = {
+    "pipeline_name": "Pipeline name", "folder": "ADF folder path",
+    "total_activity_count": "All activities including nested ones",
+    "top_level_activity_count": "Activities directly in the pipeline",
+    "max_nesting_depth": "0 if no containers; 1 if containers have no nested containers; and so on",
+    "activity_types": "Distinct activity types used (including nested)", "parameter_count": "Number of parameters",
+    "parameter_names": "Parameter names", "variable_count": "Number of variables",
+    "calls_pipelines": "Child pipelines called via ExecutePipeline", "called_by_pipelines": "Pipelines that call it",
+    "triggers": "Triggers that start it", "has_trigger": "True if at least one trigger starts it",
+    "uses_onprem": "True if any activity resolves to an on-prem linked service",
+    "uses_dataflow": "True if it contains ExecuteDataFlow", "linked_services_used": "Distinct linked services used",
+    "possibly_unused": "True if not triggered and not called by another pipeline",
+    "complexity": "Low, Medium or High", "complexity_reasons": "Rules that set the rating",
+    "activity_name": "Activity name", "activity_type": "ADF activity type", "short_label": "Short label",
+    "parent_activity": "Container activity, empty for top-level", "branch": "loop, ifTrue, ifFalse, case:<value>, default",
+    "nesting_depth": "0 for top-level, 1 inside one container, etc.",
+    "level": "Dependency level within its own activity list", "depends_on": "ActivityName:Conditions entries",
+    "dependency_prefix": "(onFail), (onDone), (onSkip) prefix", "source_datasets": "Source dataset(s)",
+    "sink_datasets": "Copy output dataset(s)", "linked_services": "Linked services resolved",
+    "source_category": "Connection category of the source", "sink_category": "Connection category of the Copy sink",
+    "child_pipeline": "ExecutePipeline target", "wait_on_completion": "ExecutePipeline waitOnCompletion",
+    "dataflow_name": "ExecuteDataFlow data flow", "is_sequential": "ForEach isSequential",
+    "batch_count": "ForEach batchCount", "timeout": "policy.timeout", "retry": "policy.retry",
+    "state": "Active or Inactive", "on_inactive_mark_as": "Outcome reported for inactive activities",
+    "linked_service_name": "Linked service name", "linked_service_type": "ADF linked service type",
+    "category": "Connection category (with -onprem suffix)", "integration_runtime": "Integration runtime name",
+    "integration_runtime_type": "SelfHosted, Managed or Unknown", "is_onprem": "True if the IR is SelfHosted",
+    "is_parameterized": "True if it has parameters", "uses_key_vault": "True if secrets come from Azure Key Vault",
+    "dataset_count": "Datasets using it", "pipeline_count": "Number of pipelines", "pipelines": "Pipeline names",
+    "trigger_name": "Trigger name", "trigger_type": "ADF trigger type", "runtime_state": "Started, Stopped or empty",
+    "frequency": "Schedule frequency", "interval": "Interval", "start_time": "Start time",
+    "time_zone": "Time zone", "schedule_details": "Compact JSON of recurrence.schedule",
+    "event_details": "Event trigger filters", "object_type": "Object type", "object_name": "Name or file path",
+    "message": "Description of the issue", "fingerprint_id": "10-character pattern ID",
+    "fingerprint_text": "Structural pattern text", "activity_count": "Total activities including nested",
+    "rank": "Rank by pipeline count", "percent_of_pipelines": "Share of pipelines",
+    "cumulative_percent": "Running total of percent_of_pipelines", "example_pipelines": "Up to 5 pipelines",
+    "uses_onprem_count": "Pipelines using on-prem sources", "pattern_rank": "Rank of the pipeline's pattern",
+    "config_table_id": "linked_service|schema|table (lower case)", "linked_service": "Linked service name",
+    "server": "Server name or UNRESOLVED", "database": "Database name or UNRESOLVED", "schema": "Schema",
+    "table": "Table", "source_procedure": "Procedure for procedure-based lookups",
+    "access_methods": "query, stored_procedure, table or expression", "roles": "loop_driver, single_value or other",
+    "lookup_activities": "PipelineName.ActivityName entries", "sample_query": "First query (max 1,000 chars)",
+    "column_count": "Columns from metadata", "row_count": "Rows from metadata",
+    "primary_key": "Primary key columns in order", "sensitive_columns": "Column names flagged as sensitive",
+    "ddl_status": "Metadata / DDL status", "source_ddl_file": "Reconstructed source DDL file",
+    "data_file": "Returned data file name", "column_name": "Column name", "ordinal_position": "Position",
+    "data_type": "Source data type", "max_length": "Character length, MAX or empty",
+    "numeric_precision": "Precision", "numeric_scale": "Scale", "datetime_precision": "Datetime precision",
+    "is_nullable": "Nullable", "default_value": "Source default expression", "is_identity": "Identity column",
+    "identity_seed": "Identity seed", "identity_increment": "Identity increment",
+    "is_primary_key": "Part of the primary key", "primary_key_ordinal": "Position in the primary key",
+    "is_sensitive": "Name suggests a secret",
+}
 
 
-def cell(value: Any, column: str = "") -> str:
-    """CSV text for a typed value: lists ;-joined (sorted unless order matters), booleans true/false."""
+def cell_text(value: Any, column: str, sep: str = ";") -> str:
+    """Format one value for text output: lists joined, booleans true/false, None empty."""
     if value is None:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (list, tuple, set)):
-        items = [cell(v) for v in value]
-        if column not in UNSORTED_LIST_COLUMNS or isinstance(value, set):
-            items = sorted(items, key=str.lower)
-        return ";".join(items)
-    if isinstance(value, float):
-        return f"{value:.1f}"
+        items = [str(v) for v in value]
+        if column not in M.ORDERED_LIST_COLUMNS:
+            items = sorted(items)
+        return sep.join(items)
     return str(value)
 
 
-def write_csv(path: Path, columns: list[str], rows: Iterable[dict[str, Any]]) -> int:
-    """Write rows with a fixed column order; returns the number of data rows."""
-    n = 0
-    with open(path, "w", encoding=ENCODING, newline="") as f:
+def write_csv(path: Path, columns: list[str], rows: list[dict[str, Any]]) -> None:
+    """Write rows to a UTF-8-with-BOM CSV with a fixed column order."""
+    with path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(columns)
         for r in rows:
-            w.writerow([cell(r.get(c), c) for c in columns])
-            n += 1
-    return n
+            w.writerow([cell_text(r.get(c), c) for c in columns])
 
 
-def _table(headers: list[str], rows: Iterable[Iterable[Any]]) -> list[str]:
-    out = ["| " + " | ".join(headers) + " |", "|" + "|".join(["---"] * len(headers)) + "|"]
-    for r in rows:
-        out.append("| " + " | ".join(str(x).replace("|", "\\|") for x in r) + " |")
-    return out
+def write_all_csv(out_dir: Path, data: dict[str, list[dict[str, Any]]]) -> None:
+    """Write every CSV output file."""
+    for key, name, cols in CSV_FILES:
+        write_csv(out_dir / name, cols, data[key])
+
+
+def _table(headers: list[str], rows: list[list[Any]]) -> list[str]:
+    """Markdown table lines."""
+    def esc(v: Any) -> str:
+        return str(v).replace("|", "\\|")
+    lines = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
+    lines += ["| " + " | ".join(esc(v) for v in r) + " |" for r in rows]
+    return lines
 
 
 def write_summary_md(path: Path, m: Metrics) -> None:
-    """Human-readable Markdown summary built only from the shared metrics."""
-    t = m.totals
-    L: list[str] = ["# ADF Discovery Summary", ""]
-    L += ["## 1. Scan details", "", f"- Input path: `{m.input_path}`", f"- Scan timestamp: {m.scan_timestamp}",
-          f"- Agent version: {m.agent_version}", ""]
-    L += ["## 2. Totals", ""]
-    L += _table(["Object", "Count"], [
-        ("Pipelines", fmt_int(t["pipelines"])), ("Activities (top-level)", fmt_int(t["activities_top_level"])),
-        ("Activities (total, including nested)", fmt_int(t["activities_total"])),
-        ("Datasets", fmt_int(t["datasets"])), ("Linked services", fmt_int(t["linked_services"])),
-        ("Integration runtimes", fmt_int(t["integration_runtimes"])), ("Triggers", fmt_int(t["triggers"])),
-        ("Data flows", fmt_int(t["dataflows"]))])
-    L += ["", "### Key indicators", ""]
-    L += _table(["KPI", "Value"], [(k, Metrics.kpi_text(v, p)) for k, v, p in m.kpis()])
-    L += ["", "### Key findings", ""]
-    L += [f"{i}. {f}" for i, f in enumerate(key_findings(m), start=1)]
+    """Write summary.md from the shared metrics."""
+    L: list[str] = ["# ADF Discovery Summary", "", "## 1. Scan details", "",
+                    f"- Input path: {m.scan['input_path']}", f"- Scan timestamp: {m.scan['timestamp']}",
+                    f"- Agent version: {m.scan['version']}", "", "## 2. Totals", ""]
+    L += _table(["Object", "Count"], [[k, fmt_num(v)] for k, v in m.totals])
+    L += ["", "### Key metrics", ""]
+    L += _table(["KPI", "Value"], [[k, fmt_num(v)] for k, v in m.kpis])
+    L += ["", "### Key findings", ""] + [f"{i}. {f}" for i, f in enumerate(key_findings(m), 1)]
     L += ["", "## 3. Activity types", ""]
-    L += _table(["Activity type", "Count"], [(a, fmt_int(c)) for a, c in m.activity_types]) or ["None."]
+    L += _table(["Activity type", "Count"], [[k, fmt_num(v)] for k, v in m.activity_type_counts])
     L += ["", "## 4. Connection categories", ""]
-    L += _table(["Category", "Linked services"], [(a, fmt_int(c)) for a, c in m.categories])
+    L += _table(["Category", "Linked services"], [[k, fmt_num(v)] for k, v in m.category_counts])
     L += ["", "## 5. On-prem usage", "",
-          f"{fmt_int(len(m.onprem_pipelines))} pipelines ({m.onprem_pct}%) use on-prem sources.", ""]
+          f"{len(m.onprem_pipelines):,} pipelines ({m.onprem_pct:.1f}%) use on-prem sources.", ""]
     L += [f"- {p}" for p in m.onprem_pipelines]
     L += ["", "## 6. Pipelines without triggers", "",
-          f"- Pipelines without a trigger: {fmt_int(m.no_trigger_total)}",
-          f"- Of these, called by another pipeline: {fmt_int(m.no_trigger_called)}",
-          f"- Neither triggered nor called (possibly unused): {fmt_int(len(m.possibly_unused))}", ""]
-    L += ["## Complexity distribution", ""]
-    L += _table(["Complexity", "Pipelines", "% of pipelines"],
-                [(k, fmt_int(m.complexity[k]), f"{m.complexity_pct[k]}%") for k in ("Low", "Medium", "High")])
+          f"- Without a trigger: {m.no_trigger_total:,}",
+          f"- Called by another pipeline: {m.no_trigger_called:,}",
+          f"- Neither triggered nor called (possibly unused): {len(m.possibly_unused):,}", ""]
+    L += [f"  - {p}" for p in m.possibly_unused]
+    L += ["", "## Complexity distribution", ""]
+    L += _table(["Complexity", "Pipelines", "Percent"], [[k, fmt_num(n), f"{p:.1f}%"] for k, n, p in m.complexity])
     L += ["", "## 7. Pipeline call chains", ""]
-    if m.call_chains:
-        for parent, children in m.call_chains:
-            L.append(f"- {parent}")
-            L += [f"  - {c}" for c in children]
-    else:
-        L.append("No top-level pipelines call child pipelines.")
-    L += ["", "## 8. Fingerprint overview", "", f"- Distinct fingerprints: {fmt_int(m.distinct_fingerprints)}",
-          f"- Top 10 pattern coverage: {m.top10_coverage}% of pipelines",
-          f"- Fingerprints used by only one pipeline: {fmt_int(m.single_pipeline_fingerprints)}", ""]
+    L += [f"- {parent} -> {', '.join(kids)}" for parent, kids in m.call_chains] or ["No call chains found."]
+    L += ["", "## 8. Fingerprint overview", "", f"- Distinct fingerprints: {m.distinct_fingerprints:,}",
+          f"- Top 10 coverage: {m.top10_coverage:.1f}% of pipelines",
+          f"- Fingerprints shared by only one pipeline: {m.single_pipeline_fingerprints:,}", ""]
     L += _table(["Rank", "Fingerprint", "Pipelines"],
-                [(p["rank"], f"`{p['fingerprint_text']}`", fmt_int(p["pipeline_count"])) for p in m.top10])
-    L += ["", "## 9. Config tables", "", f"- Config tables found: {fmt_int(m.config_total)}",
-          f"- Tables with sensitive columns: {fmt_int(m.config_sensitive_tables)}",
-          f"- Pipelines that depend on a config table: {fmt_int(m.config_dependent_pipelines)}",
+                [[p["rank"], f"`{p['fingerprint_text']}`", p["pipeline_count"]] for p in m.top10])
+    L += ["", "## 9. Config tables", "", f"- Config tables found: {m.config_total:,}",
+          f"- Pipelines depending on a config table: {m.config_dependent_pipelines:,}",
+          f"- Tables with sensitive columns: {m.config_sensitive_tables:,}",
           f"- Metadata request generated: {'yes' if m.metadata_request_generated else 'no'}", ""]
-    if m.config_by_role:
-        L += _table(["Role", "Tables"], [(r, fmt_int(c)) for r, c in m.config_by_role]) + [""]
-    if m.config_by_status:
-        L += _table(["DDL status", "Tables"], [(r, fmt_int(c)) for r, c in m.config_by_status]) + [""]
-    L += ["## 10. Warnings", "", f"Total warnings: {fmt_int(m.warnings_total)}. See `warnings.csv` for details.", ""]
-    if m.high_reasons:
-        L += ["## Appendix: most common High complexity reasons", ""]
-        L += _table(["Reason", "Pipelines"], [(f"{r} ({reason_text(r)})", fmt_int(c)) for r, c in m.high_reasons])
-        L.append("")
-    path.write_text("\n".join(L), encoding=ENCODING)
+    L += _table(["Role", "Tables"], [[k, v] for k, v in m.config_by_role]) + [""]
+    L += _table(["ddl_status", "Tables"], [[k, v] for k, v in m.config_by_status])
+    L += ["", "## 10. Warnings", "", f"Total warnings: {m.warnings_total:,}. See `warnings.csv` for details.", ""]
+    path.write_text("\n".join(L), encoding="utf-8-sig")
+
+
+class ReportOptions:
+    """Branding and presentation options for the client reports."""
+
+    def __init__(self, client_name: str = "", project_name: str = "ADF Migration Discovery", prepared_by: str = "",
+                 classification: str = "Confidential", logo: str | None = None,
+                 accent_color: str = "#1F4E79") -> None:
+        """Store report options."""
+        self.client_name = client_name
+        self.project_name = project_name
+        self.prepared_by = prepared_by
+        self.classification = classification
+        self.logo = logo
+        self.accent_color = accent_color

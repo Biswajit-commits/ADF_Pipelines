@@ -5,11 +5,11 @@
     "typeProperties": {
       "connectionString": {
         "type": "AzureKeyVaultSecret",
+        "secretName": "cs",
         "store": {
           "referenceName": "LS_KV",
           "type": "LinkedServiceReference"
-        },
-        "secretName": "sql-cs"
+        }
       }
     }
   }
