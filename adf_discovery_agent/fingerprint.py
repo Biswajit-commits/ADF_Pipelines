@@ -1,4 +1,10 @@
-"""Short labels, dependency levels, structural fingerprints and pattern candidates."""
+"""Short labels, dependency levels, structural fingerprints and pattern candidates.
+
+fingerprint.py reduces each ADF pipeline to a short "fingerprint" of its structure.
+
+It then groups pipelines with the same fingerprint into patterns, so you can see how many pipelines share one shape and could be converted the same way. 
+
+"""
 
 from __future__ import annotations
 

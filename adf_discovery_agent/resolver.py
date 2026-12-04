@@ -1,4 +1,10 @@
-"""Resolves activity -> dataset -> linked service -> integration runtime, and connection categories."""
+"""Resolves activity -> dataset -> linked service -> integration runtime, and connection categories.
+
+resolver.py follows each activity's references down to the systems it actually touches: activity, then dataset, then linked service, then integration runtime. 
+
+Along the way it fills in the activity fields that loader.py left empty (the ones models.py marks as filled by the resolver).
+
+"""
 
 from __future__ import annotations
 

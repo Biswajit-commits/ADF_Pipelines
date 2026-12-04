@@ -1,9 +1,14 @@
-"""Reads ADF objects from a Git-format repository (one folder per object type)."""
+"""Reads ADF objects from a Git-format repository (one folder per object type).
+
+loader.py reads an Azure Data Factory Git repository from disk and turns its JSON files into the Python objects (from models.py) that every other part of the agent works with.
+
+"""
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Optional
 
@@ -13,7 +18,13 @@ from .warnings_log import WarningsLog
 
 log = logging.getLogger("adf_discovery_agent")
 
-FOLDERS = ["pipeline", "dataset", "linkedService", "trigger", "dataflow", "integrationRuntime"]
+OBJECT_TYPES = ["pipeline", "dataset", "linkedService", "trigger", "dataflow", "integrationRuntime"]
+DEFAULT_FOLDERS: dict[str, list[str]] = {t: [t] for t in OBJECT_TYPES}
+DEFAULT_FOLDERS["ignore"] = ["factory"]
+# Last segment of the top-level "type" in ADF Git files, e.g. Microsoft.DataFactory/factories/pipelines.
+TYPE_MARKERS = {"pipelines": "pipeline", "datasets": "dataset", "linkedservices": "linkedService",
+                "triggers": "trigger", "dataflows": "dataflow", "integrationruntimes": "integrationRuntime"}
+ADF_TYPE_PREFIXES = ("microsoft.datafactory/factories/", "microsoft.synapse/workspaces/")
 
 
 def ref_name(value: Any, warnings: WarningsLog, object_type: str, object_name: str,
@@ -42,27 +53,188 @@ def _as_str(value: Any) -> str:
     return str(value)
 
 
-def _read_json_files(root: Path, folder: str, warnings: WarningsLog) -> list[tuple[Path, dict[str, Any]]]:
-    """Read all JSON files in one object folder, skipping and warning on bad files."""
-    path = root / folder
-    if not path.is_dir():
-        log.info("Folder '%s' not found; treating as zero objects", folder)
-        return []
-    out = []
-    for f in sorted(path.iterdir()):
-        if not f.is_file() or f.suffix.lower() != ".json":
+def load_folders_config(path: Optional[str | Path]) -> dict[str, list[str]]:
+    """Read a folders.json mapping (object type -> folder paths, plus "ignore"); missing types use defaults."""
+    if path is None:
+        path = Path(__file__).parent / "config" / "folders.json"
+    raw = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(raw, dict):
+        raise SystemExit(f"{path}: folders config must be a JSON object")
+    unknown = set(raw) - set(OBJECT_TYPES) - {"ignore"}
+    if unknown:
+        raise SystemExit(f"{path}: unknown keys {sorted(unknown)}; allowed: {OBJECT_TYPES + ['ignore']}")
+    cfg: dict[str, list[str]] = {}
+    for key, default in DEFAULT_FOLDERS.items():
+        value = raw.get(key, default)
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise SystemExit(f"{path}: '{key}' must be a list of folder names")
+        cfg[key] = value
+    return cfg
+
+
+def adf_kind(data: Any) -> Optional[str]:
+    """Object type from the top-level ADF 'type' marker: an OBJECT_TYPES value, 'other:<x>', or None."""
+    t = data.get("type") if isinstance(data, dict) else None
+    if not isinstance(t, str) or not t.lower().startswith(ADF_TYPE_PREFIXES):
+        return None
+    suffix = t.rsplit("/", 1)[-1].lower()
+    return TYPE_MARKERS.get(suffix, f"other:{suffix}")
+
+
+def _find_dir(root: Path, rel: str) -> Optional[Path]:
+    """Resolve a folder path under root; falls back to a case-insensitive match per path part."""
+    exact = root / rel
+    if exact.is_dir():
+        return exact
+    cur = root
+    for part in Path(rel).parts:
+        matches = [c for c in cur.iterdir() if c.is_dir() and c.name.lower() == part.lower()] \
+            if cur.is_dir() else []
+        if not matches:
+            return None
+        cur = matches[0]
+    log.info("Folder '%s' matched case-insensitively as '%s'", rel, cur.relative_to(root))
+    return cur
+
+
+def _rel(path: Path, root: Path) -> str:
+    """Path relative to root for messages (POSIX style)."""
+    try:
+        r = path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+    return r if r != "." else "(repository root)"
+
+
+def _json_files(folder: Path) -> list[Path]:
+    """All .json files in a folder and its subfolders, skipping hidden folders."""
+    return sorted(f for f in folder.rglob("*") if f.is_file() and f.suffix.lower() == ".json"
+                  and not any(p.startswith(".") for p in f.relative_to(folder).parts[:-1]))
+
+
+def _read_type(root: Path, obj_type: str, cfg: dict[str, list[str]], warnings: WarningsLog,
+               repo: Repo, used_dirs: list[Path]) -> list[tuple[Path, dict[str, Any]]]:
+    """Read every JSON file of one object type from its mapped folders (recursively)."""
+    cov = {"folders": [], "missing": [], "loaded": 0, "skipped": 0}
+    repo.coverage[obj_type] = cov
+    out, seen = [], set()
+    for rel in cfg.get(obj_type, []):
+        folder = _find_dir(root, rel)
+        if folder is None:
+            cov["missing"].append(rel)
+            log.info("Folder '%s' (mapped to %s) not found", rel, obj_type)
             continue
-        try:
-            data = json.loads(f.read_text(encoding="utf-8-sig"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            warnings.add("file", str(f.relative_to(root)), f"Could not parse JSON file: {exc}")
+        used_dirs.append(folder.resolve())
+        cov["folders"].append(_rel(folder, root))
+        for f in _json_files(folder):
+            if f.resolve() in seen:
+                continue
+            seen.add(f.resolve())
+            where = _rel(f, root)
+            try:
+                data = json.loads(f.read_text(encoding="utf-8-sig"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                warnings.add("file", where, f"Could not parse JSON file: {exc}")
+                cov["skipped"] += 1
+                continue
+            if not isinstance(data, dict) or not isinstance(data.get("name"), str) or \
+                    not isinstance(data.get("properties"), dict):
+                warnings.add("file", where, "File has no top-level 'name' and 'properties'")
+                cov["skipped"] += 1
+                continue
+            kind = adf_kind(data)
+            if kind is not None and kind != obj_type:
+                warnings.add("file", where, f"File is a '{kind}' object but sits in a folder mapped to "
+                             f"'{obj_type}'; not loaded. Check folders.json (--folders).")
+                cov["skipped"] += 1
+                continue
+            out.append((f, data))
+    names: dict[str, Path] = {}
+    unique = []
+    for f, d in out:
+        if d["name"] in names:
+            warnings.add("file", _rel(f, root), f"Duplicate {obj_type} name '{d['name']}' (also in "
+                         f"{_rel(names[d['name']], root)}); this file was not loaded")
+            cov["skipped"] += 1
             continue
-        if not isinstance(data, dict) or not isinstance(data.get("name"), str) or \
-                not isinstance(data.get("properties"), dict):
-            warnings.add("file", str(f.relative_to(root)), "File has no top-level 'name' and 'properties'")
-            continue
-        out.append((f, data))
-    return out
+        names[d["name"]] = f
+        unique.append((f, d))
+    cov["loaded"] = len(unique)
+    return unique
+
+
+def _scan_unmapped(root: Path, cfg: dict[str, list[str]], used_dirs: list[Path], exclude: list[Path],
+                   warnings: WarningsLog, repo: Repo) -> None:
+    """Report JSON files outside the mapped folders, so nothing is skipped silently."""
+    ignore = {i.strip("/").lower() for i in cfg.get("ignore", [])}
+    blocked = set(used_dirs) | {p.resolve() for p in exclude}
+    groups: dict[tuple[str, str], list[str]] = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        d = Path(dirpath)
+        keep = []
+        for name in sorted(dirnames):
+            sub = d / name
+            relname = sub.relative_to(root).as_posix().lower()
+            if name.startswith(".") or name.lower() in ignore or relname in ignore or sub.resolve() in blocked:
+                continue
+            keep.append(name)
+        dirnames[:] = keep
+        for fn in sorted(filenames):
+            f = d / fn
+            relname = f.relative_to(root).as_posix().lower()
+            if f.suffix.lower() != ".json" or fn.lower() in ignore or relname in ignore:
+                continue
+            try:
+                kind = adf_kind(json.loads(f.read_text(encoding="utf-8-sig"))) or "non-ADF"
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                kind = "non-ADF"
+            groups.setdefault((_rel(d, root), kind), []).append(fn)
+    total = 0
+    for (folder, kind), files in sorted(groups.items()):
+        total += len(files)
+        n = len(files)
+        if kind in OBJECT_TYPES:
+            target = folder if folder != "(repository root)" else "."
+            msg = (f"Folder contains {n} {kind} file(s) that were not loaded because the folder is not mapped; "
+                   f"add \"{target}\" to \"{kind}\" in folders.json (--folders)")
+        elif kind.startswith("other:"):
+            msg = (f"Folder contains {n} ADF '{kind[6:]}' file(s); this object type is not used by the agent "
+                   "and was not loaded")
+        else:
+            shown = ", ".join(files[:5]) + (", ..." if n > 5 else "")
+            msg = (f"Folder contains {n} JSON file(s) that are not ADF objects and were not loaded: {shown}. "
+                   "Add them to \"ignore\" in folders.json to silence this warning")
+        warnings.add("file", folder, msg)
+    repo.coverage["unmapped"] = total
+
+
+def _missing_folder_warnings(repo: Repo, warnings: WarningsLog) -> None:
+    """Warn when a needed object folder was not found (pipeline always; others only when referenced)."""
+    def none_found(t: str) -> bool:
+        return not repo.coverage[t]["folders"]
+
+    def hint(t: str) -> str:
+        tried = ", ".join(repo.coverage[t]["missing"]) or "(none configured)"
+        return f"No {t} folder found (looked for: {tried}); check folders.json (--folders)"
+
+    acts = [a for p in repo.pipelines.values() for a in iter_activities(p.activities)]
+    if none_found("pipeline"):
+        warnings.add("file", "pipeline", hint("pipeline") + "; no pipelines were loaded")
+    if none_found("dataset") and any(a.raw.get("inputs") or a.raw.get("outputs") or
+                                     a.type_properties.get("dataset") for a in acts):
+        warnings.add("file", "dataset", hint("dataset") + ", but activities reference datasets")
+    if none_found("linkedService") and (repo.datasets or any(a.raw.get("linkedServiceName") for a in acts)):
+        warnings.add("file", "linkedService", hint("linkedService") + ", but objects reference linked services")
+    if none_found("dataflow") and any(a.type == "ExecuteDataFlow" for a in acts):
+        warnings.add("file", "dataflow", hint("dataflow") + ", but ExecuteDataFlow activities exist")
+    if none_found("integrationRuntime") and any(ls.integration_runtime != AUTO_IR
+                                                for ls in repo.linked_services.values()):
+        warnings.add("file", "integrationRuntime",
+                     hint("integrationRuntime") + ", but linked services reference integration runtimes")
+    if none_found("trigger"):
+        log.info("No trigger folder found; treating as zero triggers")
 
 
 def _uses_key_vault(obj: Any) -> bool:
@@ -148,11 +320,22 @@ def iter_activity_lists(activities: list[Activity]):
             yield from iter_activity_lists(inner)
 
 
-def load_repo(root: str | Path, warnings: WarningsLog) -> Repo:
-    """Load all supported object folders from an ADF Git repository root."""
+def load_repo(root: str | Path, warnings: WarningsLog, folders: Optional[dict[str, list[str]]] = None,
+              exclude: Optional[list[Path]] = None) -> Repo:
+    """Load all supported object folders from an ADF Git repository root.
+
+    folders: object type -> folder paths (see config/folders.json); defaults to the standard ADF names.
+    exclude: extra paths not to report as unmapped (for example the output folder).
+    """
     root = Path(root)
     repo = Repo(root=str(root))
-    for f, d in _read_json_files(root, "pipeline", warnings):
+    cfg = folders or load_folders_config(None)
+    used: list[Path] = []
+
+    def read(t: str) -> list[tuple[Path, dict[str, Any]]]:
+        return _read_type(root, t, cfg, warnings, repo, used)
+
+    for f, d in read("pipeline"):
         try:
             p = d["properties"]
             folder = p.get("folder", {}).get("name", "") if isinstance(p.get("folder"), dict) else ""
@@ -164,29 +347,32 @@ def load_repo(root: str | Path, warnings: WarningsLog) -> Repo:
             repo.pipelines[pl.name] = pl
         except Exception as exc:
             warnings.add("pipeline", d.get("name", str(f)), f"Could not parse pipeline: {exc}")
-    for f, d in _read_json_files(root, "dataset", warnings):
+    for f, d in read("dataset"):
         p = d["properties"]
         ls = ref_name(p.get("linkedServiceName"), warnings, "dataset", d["name"], what="linked service reference")
         repo.datasets[d["name"]] = Dataset(
             name=d["name"], type=str(p.get("type", "")), linked_service=ls, has_parameters=bool(p.get("parameters")),
             type_properties=p.get("typeProperties") if isinstance(p.get("typeProperties"), dict) else {})
-    for f, d in _read_json_files(root, "linkedService", warnings):
+    for f, d in read("linkedService"):
         p = d["properties"]
         ir = ref_name(p.get("connectVia"), warnings, "linkedService", d["name"], what="integration runtime") or AUTO_IR
         tp = p.get("typeProperties") if isinstance(p.get("typeProperties"), dict) else {}
         repo.linked_services[d["name"]] = LinkedService(
             name=d["name"], type=str(p.get("type", "")), integration_runtime=ir,
             has_parameters=bool(p.get("parameters")), uses_key_vault=_uses_key_vault(tp), type_properties=tp)
-    for f, d in _read_json_files(root, "integrationRuntime", warnings):
+    for f, d in read("integrationRuntime"):
         repo.integration_runtimes[d["name"]] = IntegrationRuntime(d["name"], str(d["properties"].get("type", "")))
-    for f, d in _read_json_files(root, "trigger", warnings):
+    for f, d in read("trigger"):
         repo.triggers[d["name"]] = _parse_trigger(d, warnings)
-    for f, d in _read_json_files(root, "dataflow", warnings):
+    for f, d in read("dataflow"):
         p = d["properties"]
         tp = p.get("typeProperties") if isinstance(p.get("typeProperties"), dict) else {}
         repo.dataflows[d["name"]] = DataFlow(
             d["name"], str(p.get("type", "")), len(tp.get("sources") or []), len(tp.get("sinks") or []),
             len(tp.get("transformations") or []))
+    _missing_folder_warnings(repo, warnings)
+    pkg = Path(__file__).resolve().parent
+    _scan_unmapped(root, cfg, used, [pkg] + list(exclude or []), warnings, repo)
     return repo
 
 

@@ -1,2 +1,3 @@
 ﻿object_type,object_name,pipeline_name,message
+file,(repository root),,"Folder contains 1 JSON file(s) that are not ADF objects and were not loaded: inventory_config.json. Add them to ""ignore"" in folders.json to silence this warning"
 linkedService,LS_AzureKeyVault,,Unknown linked service type 'AzureKeyVault'

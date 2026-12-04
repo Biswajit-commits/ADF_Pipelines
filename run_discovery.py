@@ -14,6 +14,7 @@ PROJECT_NAME = "ADF Migration Discovery"
 PREPARED_BY = ""
 CLASSIFICATION = "Confidential"
 SOURCE_METADATA = ""                     # folder of DBA-returned metadata CSVs, or "" for none
+FOLDERS_CONFIG = ""                      # custom folders.json if the repo uses other folder names, "" = default
 FORMATS = "csv,md,html,xlsx"
 # ---------------------------------------------------------------------------
 
@@ -46,5 +47,7 @@ args = ["scan", "--input", INPUT_FOLDER, "--output", OUTPUT_FOLDER, "--formats",
         "--client-name", CLIENT_NAME, "--prepared-by", PREPARED_BY]
 if SOURCE_METADATA:
     args += ["--source-metadata", SOURCE_METADATA]
+if FOLDERS_CONFIG:
+    args += ["--folders", FOLDERS_CONFIG]
 
 main(args)

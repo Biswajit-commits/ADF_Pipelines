@@ -1,4 +1,11 @@
-"""Identifies config (control) tables read by Lookup activities (Section 7.11.1 and 7.11.2)."""
+"""Identifies config (control) tables read by Lookup activities (Section 7.11.1 and 7.11.2).
+
+config_tables.py finds the config tables that your Azure Data Factory (ADF) pipelines read through their Lookup activities. 
+
+Config tables are the control tables that drive pipeline behaviour, and the file builds one deduplicated inventory row per table.
+
+In short, this file is the "which control tables do the pipelines depend on" step of the discovery agent.
+"""
 
 from __future__ import annotations
 

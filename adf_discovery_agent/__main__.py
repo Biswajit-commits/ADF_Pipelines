@@ -14,7 +14,7 @@ from . import __version__
 from .config_tables import identify_config_tables
 from .fingerprint import assign_levels, build_fingerprints
 from .inventory import build_inventory
-from .loader import load_repo
+from .loader import OBJECT_TYPES, load_folders_config, load_repo
 from .metrics import compute_metrics
 from .report import ReportOptions, write_all_csv, write_summary_md
 from .report_html import COMPLEXITY_TEXT, write_html_report
@@ -35,7 +35,8 @@ def _load_json(path: Path) -> Any:
 def run_scan(input_path: str | Path, output_path: str | Path, labels_path: Optional[str] = None,
              categories_path: Optional[str] = None, formats: Optional[set[str]] = None,
              options: Optional[ReportOptions] = None, source_metadata: Optional[str] = None,
-             live_metadata: Optional[str] = None, export_config_data: bool = False) -> dict[str, Any]:
+             live_metadata: Optional[str] = None, export_config_data: bool = False,
+             folders_path: Optional[str] = None) -> dict[str, Any]:
     """Run a full scan and write all outputs. Returns the data rows, metrics and warnings."""
     formats = formats or set(REPORT_FORMATS)
     options = options or ReportOptions()
@@ -46,7 +47,7 @@ def run_scan(input_path: str | Path, output_path: str | Path, labels_path: Optio
     complexity = _load_json(CONFIG_DIR / "complexity.json")
     warnings = WarningsLog()
 
-    repo = load_repo(input_path, warnings)
+    repo = load_repo(input_path, warnings, load_folders_config(folders_path), exclude=[out])
     resolver = Resolver(repo, categories, warnings)
     resolver.resolve_all()
     for pl in repo.pipelines.values():
@@ -87,6 +88,18 @@ def run_scan(input_path: str | Path, output_path: str | Path, labels_path: Optio
     return {"data": data, "metrics": metrics, "warnings": warnings, "repo": repo}
 
 
+def print_coverage(coverage: dict[str, Any]) -> None:
+    """Print which folders were read for each object type and how many files were loaded."""
+    print("  Folder coverage:")
+    for t in OBJECT_TYPES:
+        c = coverage.get(t, {})
+        where = ", ".join(c.get("folders", [])) or "NOT FOUND (looked for: " + ", ".join(c.get("missing", [])) + ")"
+        skipped = f", {c['skipped']} skipped" if c.get("skipped") else ""
+        print(f"    {t:<20} {c.get('loaded', 0):>5} loaded{skipped}  from {where}")
+    if coverage.get("unmapped"):
+        print(f"    {coverage['unmapped']} JSON file(s) outside mapped folders were not loaded; see warnings.csv")
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """Parse arguments and run the requested command."""
     parser = argparse.ArgumentParser(prog="adf_discovery_agent", description="ADF Discovery Agent")
@@ -96,6 +109,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--output", required=True, help="Output folder")
     s.add_argument("--labels")
     s.add_argument("--categories")
+    s.add_argument("--folders", help="folders.json mapping of object types to folder names")
     s.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING"])
     s.add_argument("--formats", default="csv,md,html,xlsx")
     s.add_argument("--client-name", default="")
@@ -118,7 +132,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     opts = ReportOptions(args.client_name, args.project_name, args.prepared_by, args.classification, args.logo,
                          args.accent_color)
     res = run_scan(args.input, args.output, args.labels, args.categories, formats | {"csv"}, opts,
-                   args.source_metadata, args.live_metadata, args.export_config_data)
+                   args.source_metadata, args.live_metadata, args.export_config_data, args.folders)
     m = res["metrics"]
     print("ADF Discovery Agent v" + __version__)
     print(f"  Pipelines:           {m.pipeline_count:,}")
@@ -128,6 +142,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     print(f"  Distinct fingerprints: {m.distinct_fingerprints:,}")
     print(f"  Warnings:            {m.warnings_total:,}")
     print(f"  Output folder:       {Path(args.output).resolve()}")
+    print_coverage(res["repo"].coverage)
     return 0
 
 

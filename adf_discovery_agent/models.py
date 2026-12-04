@@ -1,4 +1,10 @@
-"""Dataclasses for parsed ADF objects and output column contracts."""
+"""Dataclasses for parsed ADF objects and output column contracts.
+
+models.py defines the data model the agent shares across modules. 
+
+It has no logic of its own: just constants, dataclasses for the parsed ADF objects, and the fixed column lists for each output file.
+
+"""
 
 from __future__ import annotations
 
@@ -135,6 +141,8 @@ class Repo:
     integration_runtimes: dict[str, IntegrationRuntime] = field(default_factory=dict)
     triggers: dict[str, Trigger] = field(default_factory=dict)
     dataflows: dict[str, DataFlow] = field(default_factory=dict)
+    # Per object type: folders used, files loaded/skipped; plus "unmapped" file count.
+    coverage: dict[str, Any] = field(default_factory=dict)
 
 
 PIPELINE_COLUMNS = [

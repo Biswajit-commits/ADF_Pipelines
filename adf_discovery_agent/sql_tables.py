@@ -1,4 +1,10 @@
-"""Extracts table references from Lookup SQL queries (sqlglot when installed, regex fallback otherwise)."""
+"""Extracts table references from Lookup SQL queries (sqlglot when installed, regex fallback otherwise).
+
+sql_tables.py finds the tables a SQL query reads from. 
+
+config_tables.py uses it to work out which config tables a Lookup activity's sqlReaderQuery reads.
+
+"""
 
 from __future__ import annotations
 

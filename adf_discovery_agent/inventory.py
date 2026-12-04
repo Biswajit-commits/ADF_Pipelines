@@ -1,4 +1,10 @@
-"""Builds the pipeline, activity, connection and trigger inventories (Sections 7.1 to 7.4)."""
+"""Builds the pipeline, activity, connection and trigger inventories (Sections 7.1 to 7.4).
+
+inventory.py builds the four main inventory tables of the discovery report: pipelines, activities, connections and triggers. 
+
+It also gives each pipeline a complexity rating.
+
+"""
 
 from __future__ import annotations
 

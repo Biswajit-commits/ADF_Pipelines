@@ -1,4 +1,10 @@
-"""Rule-based key findings generated from the shared metrics (Section 7.8)."""
+"""Rule-based key findings generated from the shared metrics (Section 7.8).
+
+findings.py writes the "Key findings" sentences for the report. 
+
+It applies fixed rules to the shared Metrics object and returns up to six plain-English sentences.
+
+"""
 
 from __future__ import annotations
 

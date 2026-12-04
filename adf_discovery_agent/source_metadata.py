@@ -1,4 +1,10 @@
-"""Config table metadata: request scripts, loading returned files, live mode and reconstructed source DDL."""
+"""Config table metadata: request scripts, loading returned files, live mode and reconstructed source DDL.
+
+source_metadata.py gets the structure of the config tables found by config_tables.py: columns, primary keys and row counts. 
+
+There are two ways to get it, and it then rebuilds a reference CREATE TABLE script for each table.
+
+"""
 
 from __future__ import annotations
 

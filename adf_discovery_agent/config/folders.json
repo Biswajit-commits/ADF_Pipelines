@@ -1,0 +1,26 @@
+{
+  "pipeline": [
+    "pipeline"
+  ],
+  "dataset": [
+    "dataset"
+  ],
+  "linkedService": [
+    "linkedService"
+  ],
+  "trigger": [
+    "trigger"
+  ],
+  "dataflow": [
+    "dataflow"
+  ],
+  "integrationRuntime": [
+    "integrationRuntime"
+  ],
+  "ignore": [
+    "factory",
+    "tests",
+    "publish_config.json",
+    "arm-template-parameters-definition.json"
+  ]
+}
