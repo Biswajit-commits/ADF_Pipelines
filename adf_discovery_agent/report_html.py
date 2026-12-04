@@ -1,4 +1,24 @@
-"""Writes the self-contained HTML client report (Section 7.9). Standard library only, no external requests."""
+"""Writes the self-contained HTML client report (Section 7.9). Standard library only, no external requests.
+
+Purpose
+    Produces ADF_Discovery_Report.html: a presentation-quality report that can be read in
+    a browser, sent as an email attachment or printed to PDF.
+
+Key rules
+    - One self-contained file: CSS, JavaScript, charts (inline SVG) and the logo (base64)
+      are all embedded, so it works offline.
+    - Every value taken from ADF data is HTML-escaped (pipeline names can contain "<script>").
+    - The output is plain ASCII; other characters become HTML entities.
+    - A small vanilla JavaScript adds column sorting and filter boxes. The report remains
+      fully readable with JavaScript disabled.
+    - A print stylesheet hides controls, shows all rows and repeats table headers.
+    - Activity-level detail is left out on purpose, to keep the report small; it is in the
+      Excel report and CSV files.
+
+How it fits in
+    Called by __main__.run_scan(). All figures come from the shared Metrics object, so they
+    match summary.md, the Excel report and the CSV files.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +33,8 @@ from .findings import key_findings
 from .metrics import Metrics, fmt_num
 from .report import ReportOptions, cell_text
 
+# Report stylesheet. The accent colour is injected as the CSS variable --accent.
+# The @media print block makes browser "Print to PDF" output clean.
 CSS = """
 *{box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
@@ -53,6 +75,9 @@ body{font-size:11px}main{max-width:none;padding:0}
 }
 """
 
+# Progressive enhancement only: sorting by clicking a column header, and live row filtering.
+# Filter boxes start hidden (display:none) and are shown by this script, so they never
+# appear when JavaScript is disabled.
 JS = """
 (function(){
 function txt(c){return (c.getAttribute('data-v')||c.textContent||'').trim();}
@@ -75,6 +100,7 @@ document.querySelectorAll('input.filter').forEach(function(inp){
 })();
 """
 
+# Appendix glossary (term, meaning) in plain language for client readers.
 GLOSSARY = [
     ("Pipeline", "A unit of orchestration in ADF that runs a set of activities."),
     ("Activity", "A single step in a pipeline, such as a copy, lookup or stored procedure call."),
@@ -86,6 +112,8 @@ GLOSSARY = [
     ("Config table", "A control table in a source database that metadata-driven pipelines read at runtime."),
 ]
 
+# Plain-language version of the complexity rules (spec Section 7.1.1).
+# Also used on the Excel "Read Me" sheet so both reports explain the rating the same way.
 COMPLEXITY_TEXT = (
     "Each pipeline is rated Low, Medium or High with simple rules. A pipeline is High if it reads from an "
     "on-premises source, uses a complex activity type (for example data flows, SSIS, Databricks, HDInsight, "
@@ -96,14 +124,27 @@ COMPLEXITY_TEXT = (
 
 
 def _a(value: Any) -> str:
-    """Escape any ADF-derived value for HTML."""
+    """Escape any ADF-derived value for HTML (including quotes, so it is safe in attributes)."""
     return escape(str(value), quote=True)
 
 
 def _table(headers: list[str], rows: list[list[Any]], table_id: str = "", sortable: bool = False,
            filterable: bool = False, row_class: Optional[Callable[[int], str]] = None,
            code_cols: tuple[int, ...] = ()) -> str:
-    """HTML table with optional sorting, filter box and row classes."""
+    """HTML table with optional sorting, filter box and row classes.
+
+    Args:
+        headers: Column headers.
+        rows: Row values; numbers are right-aligned and formatted with fmt_num().
+        table_id: Element id; required for the filter box to find its table.
+        sortable: Enable click-to-sort headers (handled by JS).
+        filterable: Add a filter box above the table (handled by JS).
+        row_class: Optional function (row index -> CSS class), e.g. to highlight on-prem rows.
+        code_cols: Column positions shown in a monospace font (e.g. fingerprint text).
+
+    Returns:
+        The table HTML, or a short "None." paragraph when there are no rows.
+    """
     if not rows:
         return '<p class="muted">None.</p>'
     out = []
@@ -118,6 +159,7 @@ def _table(headers: list[str], rows: list[list[Any]], table_id: str = "", sortab
         rc = row_class(i) if row_class else ""
         cells = []
         for j, v in enumerate(r):
+            # bool is a subclass of int in Python, so it must be excluded from "numeric".
             num = isinstance(v, (int, float)) and not isinstance(v, bool)
             klass = "num" if num else ("code" if j in code_cols else "")
             shown = fmt_num(v) if num else cell_text(v, "", "; ")
@@ -128,7 +170,11 @@ def _table(headers: list[str], rows: list[list[Any]], table_id: str = "", sortab
 
 
 def _logo(path: Optional[str]) -> str:
-    """Embed a PNG or SVG logo as a base64 data URI."""
+    """Embed a PNG or SVG logo as a base64 data URI.
+
+    A data URI keeps the report self-contained (no external image request).
+    Returns an empty string when no logo is given or the file does not exist.
+    """
     if not path:
         return ""
     p = Path(path)
@@ -141,9 +187,27 @@ def _logo(path: Optional[str]) -> str:
 
 def write_html_report(path: Path, m: Metrics, data: dict[str, list[dict[str, Any]]], opts: ReportOptions,
                       categories: dict[str, list[str]]) -> None:
-    """Write ADF_Discovery_Report.html."""
+    """Write ADF_Discovery_Report.html.
+
+    Args:
+        path: Output file path.
+        m: Shared metrics (all figures shown come from here).
+        data: Output rows, used for the larger tables (patterns, connections, triggers, ...).
+        opts: Branding and header options.
+        categories: Connection category definitions for the appendix.
+
+    Side effects:
+        Creates or overwrites ``path``.
+
+    The report is built as a list of HTML fragments (S), one block per section in the
+    order required by spec Section 7.9, and joined once at the end.
+    """
+    # Only accept a real hex colour, because the value is inserted into the stylesheet.
     accent = opts.accent_color if re.fullmatch(r"#[0-9A-Fa-f]{3,8}", opts.accent_color or "") else "#1F4E79"
     S: list[str] = []
+
+    # Header block (repeated on printed pages as far as browsers allow).
+    # Empty fields such as an unset client name are left out.
     meta = [("Client", opts.client_name), ("Project", opts.project_name), ("Scan date", m.scan["timestamp"]),
             ("Prepared by", opts.prepared_by)]
     S.append(f'<header class="rpt">{_logo(opts.logo)}<div><h1>ADF Discovery Report</h1><div class="meta">'
@@ -295,5 +359,6 @@ def write_html_report(path: Path, m: Metrics, data: dict[str, list[dict[str, Any
            f"<title>ADF Discovery Report{(' - ' + _a(opts.client_name)) if opts.client_name else ''}</title>"
            f"<style>:root{{--accent:{accent}}}{CSS}</style></head><body>" + "".join(S)
            + f"<script>{JS}</script></body></html>\n")
+    # Convert any non-ASCII character to an HTML entity, as the spec requires plain ASCII.
     doc = doc.encode("ascii", "xmlcharrefreplace").decode("ascii")
     path.write_text(doc, encoding="utf-8-sig")

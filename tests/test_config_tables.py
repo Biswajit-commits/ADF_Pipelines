@@ -1,4 +1,10 @@
-"""Config table tests (Section 7.11)."""
+"""Config table tests (Section 7.11).
+
+Covers identification (roles, access methods, deduplication), SQL table extraction with and
+without sqlglot, server and database parsing, metadata request scripts, loading returned
+metadata, reconstructed DDL, and the guarantee that secrets and data values never appear
+in any output.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +18,8 @@ from adf_discovery_agent.config_tables import server_and_database
 from conftest import read_csv
 from make_fixtures import DATA_SECRET, FIXTURE_PASSWORD, FIXTURE_USER
 
+# (query, expected (database, schema, table) references). Covers the cases required by
+# spec Section 10: plain, schema-qualified, three-part and quoted names, joins, subqueries and CTEs.
 QUERIES = [
     ("SELECT * FROM config", [("", "dbo", "config")]),
     ("SELECT * FROM etl.config", [("", "etl", "config")]),
@@ -27,19 +35,27 @@ QUERIES = [
 
 @pytest.mark.parametrize("query,expected", QUERIES)
 def test_table_extraction_regex(query, expected) -> None:
+    """The regex fallback extracts the expected tables for each sample query."""
     assert sorted(sql_tables.extract_tables(query, use_sqlglot=False)) == sorted(expected)
 
 
 @pytest.mark.parametrize("query,expected", QUERIES)
 def test_table_extraction_sqlglot(query, expected) -> None:
+    """sqlglot extracts the same tables (skipped when sqlglot is not installed)."""
     pytest.importorskip("sqlglot")
     assert sorted(sql_tables.extract_tables(query, use_sqlglot=True)) == sorted(expected)
 
 
 def test_regex_fallback_without_sqlglot(monkeypatch) -> None:
+    """With sqlglot made unimportable, the module falls back to the regex and still works.
+
+    The import is blocked by patching builtins.__import__ and reloading the module; the
+    finally block restores the real import so other tests are not affected.
+    """
     real = builtins.__import__
 
     def fake(name, *a, **k):
+        """Stand-in for __import__ that raises ImportError for sqlglot only."""
         if name.startswith("sqlglot"):
             raise ImportError
         return real(name, *a, **k)
@@ -55,10 +71,12 @@ def test_regex_fallback_without_sqlglot(monkeypatch) -> None:
 
 
 def _cfg(scan):
+    """Index config_tables.csv rows from a scan by config_table_id."""
     return {r["config_table_id"]: r for r in read_csv(scan["out"] / "config_tables.csv")}
 
 
 def test_roles_and_access_methods(scan) -> None:
+    """Roles, access methods, merging, CTE exclusion, procedure and expression rows, and server parsing."""
     cfg = _cfg(scan)
     assert cfg["ls_azsql|etl|config"]["roles"] == "loop_driver;other"  # LkpTable has firstRowOnly false
     assert cfg["ls_azsql|etl|config"]["access_methods"] == "query;table"  # merged with LkpTable (table method)
@@ -77,6 +95,7 @@ def test_roles_and_access_methods(scan) -> None:
 
 
 def test_server_database_parsing() -> None:
+    """Server and database come from properties or connection strings; Key Vault and expressions are UNRESOLVED."""
     cs = f"Server=tcp:a.database.windows.net,1433;Database=db1;User ID={FIXTURE_USER};Password={FIXTURE_PASSWORD}"
     assert server_and_database({"connectionString": cs}) == ("a.database.windows.net", "db1")
     assert server_and_database({"server": "s1", "database": "d1"}) == ("s1", "d1")
@@ -85,6 +104,7 @@ def test_server_database_parsing() -> None:
 
 
 def _all_output_text(out) -> str:
+    """Concatenate the text of every output file (including Excel cell values) for leak checks."""
     text = []
     for p in out.rglob("*"):
         if p.is_file():
@@ -98,6 +118,7 @@ def _all_output_text(out) -> str:
 
 
 def test_no_secrets_in_outputs(scan, scan_meta) -> None:
+    """No fixture password, user name or connection string text appears in any output file."""
     for s in (scan, scan_meta):
         text = _all_output_text(s["out"])
         assert FIXTURE_PASSWORD not in text
@@ -106,6 +127,7 @@ def test_no_secrets_in_outputs(scan, scan_meta) -> None:
 
 
 def test_metadata_request_scripts(scan) -> None:
+    """Request scripts list only the pending tables, escape quotes, and name every output file."""
     req = scan["out"] / "source_metadata_request"
     sql = (req / "fixture-sql.database.windows.net__etl_db__metadata.sql").read_text(encoding="utf-8-sig")
     values = sql.split("VALUES ", 1)[1].split(")) AS v", 1)[0] + ")"
@@ -120,6 +142,7 @@ def test_metadata_request_scripts(scan) -> None:
 
 
 def test_metadata_loading(scan_meta) -> None:
+    """Loaded metadata sets ddl_status, fills columns, flags sensitive columns and writes the DDL file."""
     out = scan_meta["out"]
     cfg = _cfg(scan_meta)
     c = cfg["ls_azsql|etl|config"]
@@ -151,4 +174,5 @@ def test_metadata_loading(scan_meta) -> None:
 
 
 def test_data_values_never_reported(scan_meta) -> None:
+    """Values from returned data files never appear in any output."""
     assert DATA_SECRET not in _all_output_text(scan_meta["out"])

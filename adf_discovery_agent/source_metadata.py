@@ -4,6 +4,21 @@ source_metadata.py gets the structure of the config tables found by config_table
 
 There are two ways to get it, and it then rebuilds a reference CREATE TABLE script for each table.
 
+The two ways (spec Section 7.11)
+    1. Offline (default): write SQL scripts to source_metadata_request/ for the client DBA
+       to run, then load the CSV files they return with --source-metadata.
+    2. Live (optional, --live-metadata): connect read-only with pyodbc, run the same
+       queries and write the same CSV files into <output>/source_metadata/. Both ways then
+       go through load_metadata(), so identical data gives identical outputs.
+
+Outputs
+    - config_table_columns.csv rows (returned by load_metadata()).
+    - Updated config table rows (ddl_status, column_count, row_count, primary_key, ...).
+    - source_ddl/<server>__<database>/<schema>.<table>.sql reference scripts.
+
+Data protection
+    Data export files are only counted, never copied into any report. Sensitive-looking
+    column names are flagged, and credentials are never logged or written out.
 """
 
 from __future__ import annotations
@@ -20,8 +35,11 @@ from .warnings_log import WarningsLog
 
 log = logging.getLogger("adf_discovery_agent")
 
+# Column names that suggest secrets. Matching is by substring, so "api_password" also matches.
 SENSITIVE = re.compile(r"password|pwd|secret|token|apikey|api_key|connectionstring|connection_string|"
                        r"accountkey|account_key|sas", re.IGNORECASE)
+
+# Data type groups that need a size suffix in reconstructed DDL.
 LENGTH_TYPES = {"char", "varchar", "nchar", "nvarchar", "binary", "varbinary"}
 PRECISION_SCALE_TYPES = {"decimal", "numeric"}
 DATETIME_PRECISION_TYPES = {"datetime2", "time", "datetimeoffset"}
@@ -29,28 +47,39 @@ README_NAME = "README.md"
 
 
 def safe(name: str) -> str:
-    """File-name-safe server or database name."""
+    """File-name-safe server or database name (characters outside [A-Za-z0-9_.-] become "_")."""
     return re.sub(r"[^A-Za-z0-9_.-]", "_", name)
 
 
 def prefix(server: str, database: str) -> str:
-    """File name prefix for one server and database."""
+    """File name prefix for one server and database, e.g. "myserver__etl_db"."""
     return f"{safe(server)}__{safe(database)}"
 
 
 def _values(tables: list[tuple[str, str]]) -> str:
-    """VALUES list with single quotes escaped by doubling."""
+    """VALUES list with single quotes escaped by doubling.
+
+    Escaping matters because schema or table names can contain quotes, e.g. o'brien.
+    """
     return ", ".join("('{}', '{}')".format(s.replace("'", "''"), t.replace("'", "''")) for s, t in tables)
 
 
 def _wanted(tables: list[tuple[str, str]]) -> str:
-    """The shared 'wanted' CTE."""
+    """The shared 'wanted' CTE that restricts each metadata query to the config tables."""
     return ("WITH wanted (table_schema, table_name) AS (\n"
             f"  SELECT s, t FROM (VALUES {_values(tables)}) AS v (s, t)\n)\n")
 
 
 def metadata_queries(tables: list[tuple[str, str]]) -> dict[str, str]:
-    """The three metadata queries (Section 7.11.3) keyed by output kind."""
+    """The three metadata queries (Section 7.11.3) keyed by output kind.
+
+    Args:
+        tables: (schema, table) pairs for one database.
+
+    Returns:
+        {"columns": ..., "primary_keys": ..., "row_counts": ...}. The keys are also the
+        suffixes of the expected CSV file names. All queries are read-only SELECTs.
+    """
     w = _wanted(tables)
     obj = "QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)"
     return {
@@ -86,17 +115,20 @@ def metadata_queries(tables: list[tuple[str, str]]) -> dict[str, str]:
 
 
 def data_query(schema: str, table: str) -> str:
-    """Optional data export query for one table."""
+    """Optional data export query for one table, with "]" escaped inside bracketed names."""
     return "SELECT * FROM [{}].[{}];".format(schema.replace("]", "]]"), table.replace("]", "]]"))
 
 
 def data_file_name(database: str, schema: str, table: str) -> str:
-    """Expected name of a returned data file."""
+    """Expected name of a returned data file: <database>.<schema>.<table>.csv."""
     return f"{database}.{schema}.{table}.csv"
 
 
 def pending_groups(rows: list[dict[str, Any]]) -> dict[tuple[str, str], list[tuple[str, str]]]:
-    """(server, database) -> sorted distinct (schema, table) for PENDING_METADATA rows."""
+    """(server, database) -> sorted distinct (schema, table) for PENDING_METADATA rows.
+
+    Each group becomes one metadata script, because a DBA runs scripts per database.
+    """
     groups: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
     for r in rows:
         if r["ddl_status"] == "PENDING_METADATA":
@@ -105,7 +137,15 @@ def pending_groups(rows: list[dict[str, Any]]) -> dict[tuple[str, str], list[tup
 
 
 def write_metadata_request(out_dir: Path, rows: list[dict[str, Any]]) -> bool:
-    """Write source_metadata_request/ for pending databases. Returns True if written."""
+    """Write source_metadata_request/ for pending databases. Returns True if written.
+
+    For each pending server and database it writes a metadata script and an optional data
+    script, plus one README.md with instructions for the DBA. Databases whose metadata has
+    already been loaded are no longer pending, so they are not requested again.
+
+    Returns:
+        False (and writes nothing) when no config table is PENDING_METADATA.
+    """
     groups = pending_groups(rows)
     if not groups:
         return False
@@ -120,6 +160,8 @@ def write_metadata_request(out_dir: Path, rows: list[dict[str, Any]]) -> bool:
     for (server, db), tables in groups.items():
         p = prefix(server, db)
         q = metadata_queries(tables)
+
+        # Each query is preceded by a comment naming the CSV file to save its result to.
         meta = [f"-- ADF Discovery Agent metadata request for server {server}, database {db}",
                 f"-- Run against database: {db}", ""]
         for kind in ("columns", "primary_keys", "row_counts"):
@@ -148,7 +190,10 @@ def write_metadata_request(out_dir: Path, rows: list[dict[str, Any]]) -> bool:
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
-    """Read a CSV with upper-cased header names."""
+    """Read a CSV with upper-cased header names.
+
+    Upper-casing makes the loader tolerant of DBAs exporting headers in a different case.
+    """
     with path.open(encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         return [{(k or "").strip().upper(): (v or "").strip() for k, v in r.items()} for r in reader]
@@ -161,12 +206,15 @@ def _count_rows(path: Path) -> int:
 
 
 def _bool(value: str) -> bool:
-    """Interpret 1/YES/TRUE as True."""
+    """Interpret 1/YES/TRUE as True (SQL Server returns IS_NULLABLE as YES/NO and flags as 1/0)."""
     return value.strip().upper() in ("1", "YES", "TRUE", "Y")
 
 
 def _num(value: str) -> Any:
-    """Integer if possible, else the original string (empty stays empty)."""
+    """Integer if possible, else the original string (empty stays empty).
+
+    "NULL" is treated as empty, because some export tools write SQL NULL as that text.
+    """
     if value in ("", "NULL"):
         return ""
     try:
@@ -176,8 +224,24 @@ def _num(value: str) -> Any:
 
 
 def load_metadata(folder: Path, rows: list[dict[str, Any]], warnings: WarningsLog) -> list[dict[str, Any]]:
-    """Load returned metadata files, update config table rows and return config_table_columns rows."""
+    """Load returned metadata files, update config table rows and return config_table_columns rows.
+
+    Args:
+        folder: Folder with the returned CSV files (offline mode) or <output>/source_metadata (live mode).
+        rows: Config table rows from config_tables.py; updated in place.
+        warnings: Receives warnings for missing tables, sensitive columns and row count mismatches.
+
+    Returns:
+        One config_table_columns row per column of every table whose metadata was loaded.
+
+    Side effects:
+        Sets ddl_status to METADATA_LOADED or TABLE_NOT_FOUND_IN_METADATA, and fills
+        column_count, row_count, primary_key, sensitive_columns and data_file. Tables
+        whose database files are absent stay PENDING_METADATA.
+    """
     folder = Path(folder)
+
+    # File names are matched case-insensitively, because returned files are often renamed on Windows.
     files = {f.name.lower(): f for f in folder.iterdir() if f.is_file()} if folder.is_dir() else {}
     if not folder.is_dir():
         warnings.add("file", str(folder), "Source metadata folder not found")
@@ -185,17 +249,21 @@ def load_metadata(folder: Path, rows: list[dict[str, Any]], warnings: WarningsLo
     column_rows: list[dict[str, Any]] = []
 
     def kind_rows(server: str, db: str, kind: str) -> list[dict[str, str]] | None:
+        """Rows of one metadata file for a database (read once and cached); None if the file is absent."""
         name = f"{prefix(server, db)}__{kind}.csv".lower()
         if name not in cache:
             cache[name] = _read_csv(files[name]) if name in files else None
         return cache[name]
 
     for r in rows:
+        # Only tables that can have SQL metadata are matched; re-loading is allowed.
         if r["ddl_status"] not in ("PENDING_METADATA", "TABLE_NOT_FOUND_IN_METADATA", "METADATA_LOADED"):
             continue
         cols = kind_rows(r["server"], r["database"], "columns")
         if cols is None:
             continue
+
+        # Metadata for the database was provided, so a missing table is a real finding.
         key = (r["schema"].lower(), r["table"].lower())
         mine = [c for c in cols if (c.get("TABLE_SCHEMA", "").lower(), c.get("TABLE_NAME", "").lower()) == key]
         if not mine:
@@ -211,6 +279,8 @@ def load_metadata(folder: Path, rows: list[dict[str, Any]], warnings: WarningsLo
         counts = [c for c in kind_rows(r["server"], r["database"], "row_counts") or []
                   if (c.get("TABLE_SCHEMA", "").lower(), c.get("TABLE_NAME", "").lower()) == key]
         r["row_count"] = _num(counts[0].get("ROW_COUNT", "")) if counts else ""
+
+        # Build one output row per column, in ordinal position order.
         sensitive = []
         mine.sort(key=lambda c: _num(c.get("ORDINAL_POSITION", "")) or 0)
         for c in mine:
@@ -225,6 +295,8 @@ def load_metadata(folder: Path, rows: list[dict[str, Any]], warnings: WarningsLo
             column_rows.append({
                 "config_table_id": r["config_table_id"], "schema": r["schema"], "table": r["table"],
                 "column_name": name, "ordinal_position": _num(c.get("ORDINAL_POSITION", "")),
+
+                # SQL Server reports (n)varchar(max) as length -1.
                 "data_type": c.get("DATA_TYPE", ""), "max_length": "MAX" if length == -1 else length,
                 "numeric_precision": _num(c.get("NUMERIC_PRECISION", "")),
                 "numeric_scale": _num(c.get("NUMERIC_SCALE", "")),
@@ -241,6 +313,9 @@ def load_metadata(folder: Path, rows: list[dict[str, Any]], warnings: WarningsLo
                             sorted(pks, key=lambda x: _num(x.get("ORDINAL_POSITION", "")) or 0)]
         r["sensitive_columns"] = sorted(sensitive)
         r["ddl_status"] = "METADATA_LOADED"
+
+        # Optional data file: only its name and row count are used, never its values.
+        # A difference of more than 10% from the metadata row count suggests a stale or partial export.
         dname = data_file_name(r["database"], r["schema"], r["table"]).lower()
         if dname in files:
             r["data_file"] = files[dname].name
@@ -252,7 +327,7 @@ def load_metadata(folder: Path, rows: list[dict[str, Any]], warnings: WarningsLo
 
 
 def _type_sql(c: dict[str, Any]) -> str:
-    """T-SQL data type with length, precision or scale."""
+    """T-SQL data type with length, precision or scale, e.g. nvarchar(MAX) or decimal(18, 2)."""
     t = str(c["data_type"]).lower()
     if t in LENGTH_TYPES and c["max_length"] != "":
         return f"{t}({c['max_length']})"
@@ -264,12 +339,20 @@ def _type_sql(c: dict[str, Any]) -> str:
 
 
 def _q(name: str) -> str:
-    """Bracket-quote an identifier."""
+    """Bracket-quote an identifier, escaping "]" by doubling it."""
     return "[" + str(name).replace("]", "]]") + "]"
 
 
 def write_source_ddl(out_dir: Path, rows: list[dict[str, Any]], column_rows: list[dict[str, Any]]) -> int:
-    """Write reconstructed CREATE TABLE files for METADATA_LOADED tables. Returns number written."""
+    """Write reconstructed CREATE TABLE files for METADATA_LOADED tables. Returns number written.
+
+    The files are a reference record of the source structure only. The Conversion
+    Accelerator builds Snowflake DDL from config_table_columns.csv, not from these files.
+
+    Side effects:
+        Writes source_ddl/<server>__<database>/<schema>.<table>.sql and sets each row's
+        source_ddl_file to that relative path.
+    """
     by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for c in column_rows:
         by_id[c["config_table_id"]].append(c)
@@ -278,6 +361,8 @@ def write_source_ddl(out_dir: Path, rows: list[dict[str, Any]], column_rows: lis
         if r["ddl_status"] != "METADATA_LOADED":
             continue
         cols = sorted(by_id[r["config_table_id"]], key=lambda c: c["ordinal_position"] or 0)
+
+        # One line per column: type, identity, nullability and default, as returned by the source.
         lines = []
         for c in cols:
             s = f"    {_q(c['column_name'])} {_type_sql(c)}"
@@ -303,7 +388,15 @@ def write_source_ddl(out_dir: Path, rows: list[dict[str, Any]], column_rows: lis
 
 
 def parse_connections_yaml(path: Path) -> list[dict[str, str]]:
-    """Parse the simple connections.yaml format of Section 7.11.5 (no PyYAML needed)."""
+    """Parse the simple connections.yaml format of Section 7.11.5 (no PyYAML needed).
+
+    Supports only the documented shape: a "connections:" list of flat "key: value" items.
+    Comments and surrounding quotes are removed. The spec limits the agent to the standard
+    library, which has no YAML parser.
+
+    Returns:
+        One dict per connection entry, for example {"server": ..., "database": ..., "driver": ...}.
+    """
     conns: list[dict[str, str]] = []
     current: dict[str, str] | None = None
     for raw in Path(path).read_text(encoding="utf-8-sig").splitlines():
@@ -311,6 +404,8 @@ def parse_connections_yaml(path: Path) -> list[dict[str, str]]:
         if not line.strip() or line.strip().startswith("#") or line.strip() == "connections:":
             continue
         stripped = line.strip()
+
+        # "- key: value" starts a new connection entry; later "key: value" lines belong to it.
         if stripped.startswith("- "):
             current = {}
             conns.append(current)
@@ -323,7 +418,24 @@ def parse_connections_yaml(path: Path) -> list[dict[str, str]]:
 
 def run_live_metadata(yaml_path: Path, rows: list[dict[str, Any]], out_dir: Path, export_data: bool,
                       warnings: WarningsLog) -> Path:
-    """Read metadata directly from source databases (read-only SELECTs) into <output>/source_metadata/."""
+    """Read metadata directly from source databases (read-only SELECTs) into <output>/source_metadata/.
+
+    Use only with client approval. Secrets are never stored in the YAML file: user name and
+    password come from environment variables (SqlPassword) or Azure AD authentication.
+
+    Args:
+        yaml_path: connections.yaml with one entry per server and database.
+        rows: Config table rows; only PENDING_METADATA databases are queried.
+        out_dir: Output folder; results go to its source_metadata/ subfolder.
+        export_data: Also export table data (only with --export-config-data).
+        warnings: Receives connection and query failures (exception type only).
+
+    Returns:
+        The folder containing the CSV files, ready for load_metadata().
+
+    Raises:
+        SystemExit: If pyodbc is not installed.
+    """
     try:
         import pyodbc
     except ImportError as exc:
@@ -337,6 +449,8 @@ def run_live_metadata(yaml_path: Path, rows: list[dict[str, Any]], out_dir: Path
                       None)
         if not tables:
             continue
+
+        # Build the ODBC connection string in memory only; it is never logged or written out.
         parts = [f"DRIVER={{{conn_def.get('driver', 'ODBC Driver 18 for SQL Server')}}}", f"SERVER={server}",
                  f"DATABASE={db}", "Encrypt=yes"]
         auth = conn_def.get("authentication", "ActiveDirectoryInteractive")
@@ -348,10 +462,12 @@ def run_live_metadata(yaml_path: Path, rows: list[dict[str, Any]], out_dir: Path
         try:
             conn = pyodbc.connect(";".join(parts), readonly=True, timeout=60)
         except Exception as exc:  # message may contain server name only; never the connection string
+            # Only the exception type is recorded; driver messages can echo connection details.
             warnings.add("linkedService", f"{server}/{db}", f"Live metadata connection failed: {type(exc).__name__}")
             continue
         log.info("Reading live metadata from %s / %s", server, db)
         try:
+            # 60-second query timeout, as required by the spec.
             conn.timeout = 60
             p = prefix(server, db)
             for kind, sql in metadata_queries(tables).items():
@@ -367,7 +483,12 @@ def run_live_metadata(yaml_path: Path, rows: list[dict[str, Any]], out_dir: Path
 
 
 def _export(conn: Any, sql: str, path: Path) -> None:
-    """Run one SELECT and write the result as CSV."""
+    """Run one SELECT and write the result as CSV (same format the DBA would return).
+
+    Raises:
+        ValueError: If the statement is not a SELECT (or WITH ... SELECT). This guard keeps
+            live mode strictly read-only.
+    """
     if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
         raise ValueError("Only SELECT statements are allowed")
     cur = conn.cursor()

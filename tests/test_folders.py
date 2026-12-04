@@ -1,4 +1,9 @@
-"""Folder mapping tests (config/folders.json and --folders)."""
+"""Folder mapping tests (config/folders.json and --folders).
+
+Checks that repositories with renamed, nested, differently cased or extra folders are
+loaded correctly once mapped, and that anything not loaded is always reported in the
+warnings instead of being skipped silently.
+"""
 
 from __future__ import annotations
 
@@ -16,12 +21,14 @@ MARKER = "Microsoft.DataFactory/factories/pipelines"
 
 
 def _copy_repo(tmp_path):
+    """Copy the fixture repository into a temporary folder so a test can rearrange it."""
     dst = tmp_path / "repo"
     shutil.copytree(REPO, dst)
     return dst
 
 
 def _cfg(tmp_path, **overrides):
+    """Write a folders.json with the given overrides and load it back through the real parser."""
     cfg = load_folders_config(None)
     cfg.update(overrides)
     p = tmp_path / "folders.json"
@@ -30,10 +37,12 @@ def _cfg(tmp_path, **overrides):
 
 
 def _messages(w: WarningsLog) -> str:
+    """All warnings as 'object_name: message' lines, for simple substring checks."""
     return "\n".join(f"{r['object_name']}: {r['message']}" for r in w.rows)
 
 
 def test_default_mapping_loads_fixture_without_folder_warnings() -> None:
+    """The default mapping loads the fixture repository with no folder-related warnings."""
     w = WarningsLog()
     repo = load_repo(REPO, w)
     assert repo.coverage["pipeline"]["loaded"] == 10
@@ -43,6 +52,7 @@ def test_default_mapping_loads_fixture_without_folder_warnings() -> None:
 
 
 def test_renamed_folder_is_reported_then_loaded_with_mapping(tmp_path) -> None:
+    """A renamed pipeline folder is reported with a fix hint, then loads once mapped."""
     root = _copy_repo(tmp_path)
     (root / "pipeline").rename(root / "Pipelines_Export")
     for f in (root / "Pipelines_Export").glob("PL_*.json"):  # give files the ADF Git type marker
@@ -65,6 +75,7 @@ def test_renamed_folder_is_reported_then_loaded_with_mapping(tmp_path) -> None:
 
 
 def test_nested_subfolders_are_read(tmp_path) -> None:
+    """Files in subfolders of a mapped folder are loaded."""
     root = _copy_repo(tmp_path)
     sub = root / "pipeline" / "sales" / "daily"
     sub.mkdir(parents=True)
@@ -74,6 +85,7 @@ def test_nested_subfolders_are_read(tmp_path) -> None:
 
 
 def test_case_insensitive_and_multiple_folders(tmp_path) -> None:
+    """Folder names match regardless of case, and one type can be read from several folders."""
     root = _copy_repo(tmp_path)
     (root / "dataset").rename(root / "DATASET")
     extra = root / "more_pipelines"
@@ -87,6 +99,7 @@ def test_case_insensitive_and_multiple_folders(tmp_path) -> None:
 
 
 def test_wrong_type_in_mapped_folder_and_duplicates(tmp_path) -> None:
+    """Files of the wrong object type and duplicate names are skipped with warnings."""
     root = _copy_repo(tmp_path)
     ds = json.loads((root / "dataset" / "DS_Blob_File.json").read_text())
     ds["type"] = "Microsoft.DataFactory/factories/datasets"
@@ -103,6 +116,7 @@ def test_wrong_type_in_mapped_folder_and_duplicates(tmp_path) -> None:
 
 
 def test_non_adf_json_and_other_adf_types_are_reported(tmp_path) -> None:
+    """Non-ADF JSON and unsupported ADF types are reported; ignored folders are not."""
     root = _copy_repo(tmp_path)
     (root / "settings.json").write_text('{"a": 1}')
     mvn = root / "managedVirtualNetwork" / "default"
@@ -122,6 +136,7 @@ def test_non_adf_json_and_other_adf_types_are_reported(tmp_path) -> None:
 
 
 def test_ignore_list_silences(tmp_path) -> None:
+    """Adding a file to the ignore list removes its warning."""
     root = _copy_repo(tmp_path)
     (root / "settings.json").write_text('{"a": 1}')
     w = WarningsLog()
@@ -130,6 +145,7 @@ def test_ignore_list_silences(tmp_path) -> None:
 
 
 def test_missing_referenced_dataset_folder_warns(tmp_path) -> None:
+    """A missing folder warns only when objects reference that type."""
     root = _copy_repo(tmp_path)
     shutil.rmtree(root / "dataset")
     shutil.rmtree(root / "trigger")
@@ -141,6 +157,7 @@ def test_missing_referenced_dataset_folder_warns(tmp_path) -> None:
 
 
 def test_bad_folders_config_is_rejected(tmp_path) -> None:
+    """A folders.json with an unknown key (a typo) stops the run."""
     p = tmp_path / "bad.json"
     p.write_text('{"pipelines": ["x"]}')
     with pytest.raises(SystemExit):
@@ -148,11 +165,13 @@ def test_bad_folders_config_is_rejected(tmp_path) -> None:
 
 
 def test_run_scan_with_folders_option_and_output_excluded(tmp_path) -> None:
+    """run_scan honours --folders, and an output folder inside the repo is not reported as unmapped."""
     root = _copy_repo(tmp_path)
     (root / "pipeline").rename(root / "pl")
     cfg = tmp_path / "folders.json"
     cfg.write_text(json.dumps({"pipeline": ["pl"]}))
     out = root / "out"  # output inside the repo must not be reported as unmapped
+    # Scan twice: the second run must not report the first run's output files as unmapped.
     run_scan(root, out, formats={"csv"}, folders_path=str(cfg))
     res = run_scan(root, out, formats={"csv"}, folders_path=str(cfg))
     assert len(res["data"]["pipelines"]) == 10

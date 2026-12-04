@@ -1,4 +1,20 @@
-"""Writes the CSV inventory files and summary.md."""
+"""Writes the CSV inventory files and summary.md.
+
+Purpose
+    Turns the in-memory rows into the files other tools depend on, and writes the
+    human-readable Markdown summary.
+
+Main responsibilities
+    - CSV_FILES: which data key is written to which CSV file, with which columns.
+    - cell_text(): the single formatting rule for text output (lists, booleans, None).
+    - write_all_csv() / write_csv(): UTF-8-with-BOM CSV files that open cleanly in Excel.
+    - write_summary_md(): summary.md, built only from the shared Metrics object.
+    - COLUMN_DOCS and ReportOptions: shared with the HTML and Excel writers.
+
+How it fits in
+    Called by __main__.run_scan() after metrics are computed. CSV files are always written,
+    whatever --formats says, because downstream tools need them.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +26,7 @@ from . import models as M
 from .findings import key_findings
 from .metrics import Metrics, fmt_num
 
+# (data key in run_scan()'s data dict, output file name, column order from models.py)
 CSV_FILES: list[tuple[str, str, list[str]]] = [
     ("pipelines", "pipeline_inventory.csv", M.PIPELINE_COLUMNS),
     ("activities", "activity_inventory.csv", M.ACTIVITY_COLUMNS),
@@ -80,7 +97,17 @@ COLUMN_DOCS: dict[str, str] = {
 
 
 def cell_text(value: Any, column: str, sep: str = ";") -> str:
-    """Format one value for text output: lists joined, booleans true/false, None empty."""
+    """Format one value for text output: lists joined, booleans true/false, None empty.
+
+    Args:
+        value: A row value (str, int, float, bool, list, set or None).
+        column: Column name; decides whether list items are sorted (see models.ORDERED_LIST_COLUMNS).
+        sep: List separator: ";" for CSV (the contract), "; " for the readable reports.
+
+    Returns:
+        The text to write into the cell.
+    """
+    # bool must be checked before other types: in Python, True is also an int.
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -94,7 +121,14 @@ def cell_text(value: Any, column: str, sep: str = ";") -> str:
 
 
 def write_csv(path: Path, columns: list[str], rows: list[dict[str, Any]]) -> None:
-    """Write rows to a UTF-8-with-BOM CSV with a fixed column order."""
+    """Write rows to a UTF-8-with-BOM CSV with a fixed column order.
+
+    The BOM (utf-8-sig) makes Excel detect UTF-8 correctly. A file with no rows still gets
+    its header, so consumers can always rely on the columns being present.
+
+    Side effects:
+        Creates or overwrites ``path``.
+    """
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(columns)
@@ -103,14 +137,15 @@ def write_csv(path: Path, columns: list[str], rows: list[dict[str, Any]]) -> Non
 
 
 def write_all_csv(out_dir: Path, data: dict[str, list[dict[str, Any]]]) -> None:
-    """Write every CSV output file."""
+    """Write every CSV output file listed in CSV_FILES into out_dir."""
     for key, name, cols in CSV_FILES:
         write_csv(out_dir / name, cols, data[key])
 
 
 def _table(headers: list[str], rows: list[list[Any]]) -> list[str]:
-    """Markdown table lines."""
+    """Markdown table lines (header, separator and one line per row)."""
     def esc(v: Any) -> str:
+        """Escape "|" so values cannot break the table layout."""
         return str(v).replace("|", "\\|")
     lines = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
     lines += ["| " + " | ".join(esc(v) for v in r) + " |" for r in rows]
@@ -118,7 +153,15 @@ def _table(headers: list[str], rows: list[list[Any]]) -> list[str]:
 
 
 def write_summary_md(path: Path, m: Metrics) -> None:
-    """Write summary.md from the shared metrics."""
+    """Write summary.md from the shared metrics.
+
+    Section numbering follows spec Section 7.5. The "Key metrics" table holds the same
+    eight KPIs as the HTML and Excel reports, and the tests compare them across all three.
+    The spec places the "Complexity distribution" section right after section 6.
+
+    Side effects:
+        Creates or overwrites ``path``.
+    """
     L: list[str] = ["# ADF Discovery Summary", "", "## 1. Scan details", "",
                     f"- Input path: {m.scan['input_path']}", f"- Scan timestamp: {m.scan['timestamp']}",
                     f"- Agent version: {m.scan['version']}", "", "## 2. Totals", ""]
@@ -158,12 +201,26 @@ def write_summary_md(path: Path, m: Metrics) -> None:
 
 
 class ReportOptions:
-    """Branding and presentation options for the client reports."""
+    """Branding and presentation options for the client reports.
+
+    Holds the values of --client-name, --project-name, --prepared-by, --classification,
+    --logo and --accent-color. Used by report_html.py and report_excel.py only; the CSV
+    files never contain branding.
+    """
 
     def __init__(self, client_name: str = "", project_name: str = "ADF Migration Discovery", prepared_by: str = "",
                  classification: str = "Confidential", logo: str | None = None,
                  accent_color: str = "#1F4E79") -> None:
-        """Store report options."""
+        """Store report options.
+
+        Args:
+            client_name: Shown in the report headers; may be empty.
+            project_name: Engagement name; also the Excel "subject" property.
+            prepared_by: Author or team; also the Excel "creator" property.
+            classification: Confidentiality label shown in the header and footer.
+            logo: Optional PNG or SVG path, embedded in the HTML report.
+            accent_color: Hex colour such as "#1F4E79" used for headers and charts.
+        """
         self.client_name = client_name
         self.project_name = project_name
         self.prepared_by = prepared_by

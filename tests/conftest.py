@@ -1,4 +1,18 @@
-"""Shared pytest fixtures and helpers."""
+"""Shared pytest fixtures and helpers.
+
+Purpose
+    Provides the setup every test file needs, so individual tests stay short.
+
+What it provides
+    - sys.path setup, so the tests can import adf_discovery_agent and the fixture builder
+      (make_fixtures.py) without installing anything.
+    - Paths to the fixture repository (tests/fixtures/repo) and metadata files.
+    - read_csv(): read an output CSV back as dicts.
+    - pipeline_json() and fingerprint_of(): change a pipeline in memory and fingerprint it,
+      without writing files. Used by the fingerprint invariance and sensitivity tests.
+    - Session-scoped scan fixtures: the full scan runs once and is shared by many tests,
+      which keeps the suite fast.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +26,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+# Make the agent package and the fixture builder importable without installing them.
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).parent / "fixtures"))
 
@@ -46,6 +61,8 @@ def fingerprint_of(pipeline: dict[str, Any]) -> tuple[str, str]:
     repo = load_repo(REPO, w)
     pl = Pipeline(name=pipeline["name"])
     pl.activities = parse_activities(pipeline["properties"]["activities"], pl.name, w)
+    # Replace all pipelines with the one under test, but keep the real datasets and linked
+    # services, so source and sink categories resolve exactly as in a full scan.
     repo.pipelines = {pl.name: pl}
     r = Resolver(repo, CATEGORIES, w)
     r.resolve_all()

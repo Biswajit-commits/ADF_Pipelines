@@ -1,4 +1,23 @@
-"""Writes the formatted Excel client report (Section 7.10) with openpyxl."""
+"""Writes the formatted Excel client report (Section 7.10) with openpyxl.
+
+Purpose
+    Produces ADF_Discovery_Report.xlsx for clients who want to filter and analyse the
+    data themselves.
+
+Workbook layout (sheet order is fixed, see SHEET_ORDER)
+    Summary              - header block, KPIs, key findings and four native bar charts.
+    Data sheets          - one per CSV file (see DATA_SHEETS), with the same rows.
+    Read Me              - sheet purposes, column definitions, complexity rules, categories.
+
+Formatting on data sheets
+    Accent-coloured headers, frozen header row, auto-filter, sized columns, native numbers,
+    booleans and percentages, and highlighted rows (on-prem, possibly unused, sensitive)
+    and complexity cells.
+
+How it fits in
+    Called by __main__.run_scan() only when "xlsx" is in --formats. openpyxl is imported
+    only by this module, so the rest of the agent works without it.
+"""
 
 from __future__ import annotations
 
@@ -17,9 +36,12 @@ from .metrics import Metrics
 from .report import COLUMN_DOCS, ReportOptions, cell_text
 from .warnings_log import WarningsLog
 
+# Excel allows 32,767 characters per cell; 32,000 leaves room for the truncation marker.
 EXCEL_LIMIT = 32000
 TRUNC_SUFFIX = "...[truncated]"
+# Columns stored as percent values (12.5) in the rows but written as fractions (0.125) with a % format.
 PERCENT_COLUMNS = {"percent_of_pipelines", "cumulative_percent"}
+# Row and cell highlight colours: light orange, light grey, light red, and green/yellow/red for complexity.
 FILL_ONPREM = PatternFill("solid", fgColor="FCE4D6")
 FILL_UNUSED = PatternFill("solid", fgColor="E7E6E6")
 FILL_SENSITIVE = PatternFill("solid", fgColor="F8CBAD")
@@ -43,7 +65,12 @@ SHEET_ORDER = ["Summary"] + [s[0] for s in DATA_SHEETS] + ["Read Me"]
 
 
 def _excel_value(value: Any, column: str) -> Any:
-    """Convert a row value to an Excel cell value (numbers and booleans stay native)."""
+    """Convert a row value to an Excel cell value (numbers and booleans stay native).
+
+    Native types matter: Excel can then sort, filter and sum them. Lists are joined with
+    "; " for readability.
+    """
+    # bool is checked together with numbers but never divided: True must stay a boolean.
     if value is None:
         return None
     if isinstance(value, (bool, int, float)):
@@ -52,7 +79,11 @@ def _excel_value(value: Any, column: str) -> Any:
 
 
 def check_long_values(data: dict[str, list[dict[str, Any]]], warnings: WarningsLog) -> None:
-    """Add a warning for each value that will be truncated in Excel. Run before warnings are written."""
+    """Add a warning for each value that will be truncated in Excel. Run before warnings are written.
+
+    This check runs before warnings.csv and the metrics are produced, so the truncation
+    warnings appear in every report and all warning counts stay identical.
+    """
     for sheet, key, cols, _ in DATA_SHEETS:
         for r in data.get(key, []):
             for c in cols:
@@ -64,7 +95,7 @@ def check_long_values(data: dict[str, list[dict[str, Any]]], warnings: WarningsL
 
 
 def _header(ws: Any, row: int, headers: list[str], accent: str, col: int = 1) -> None:
-    """Write a formatted header row."""
+    """Write a formatted header row: bold white text on the accent colour, wrapped and centred."""
     for j, h in enumerate(headers):
         cell = ws.cell(row=row, column=col + j, value=h)
         cell.font = Font(bold=True, color="FFFFFF")
@@ -73,7 +104,13 @@ def _header(ws: Any, row: int, headers: list[str], accent: str, col: int = 1) ->
 
 
 def _widths(ws: Any, columns: list[str], rows: list[list[Any]]) -> None:
-    """Set column widths from the longest value (10 to 60); wrap columns that hit the maximum."""
+    """Set column widths from the longest value (10 to 60); wrap columns that hit the maximum.
+
+    Args:
+        ws: Worksheet.
+        columns: Header names (counted in the width).
+        rows: The values exactly as written to the sheet.
+    """
     for j, name in enumerate(columns, 1):
         longest = max([len(str(name))] + [len(str(r[j - 1])) for r in rows if r[j - 1] is not None])
         width = max(10, min(60, longest + 2))
@@ -84,7 +121,15 @@ def _widths(ws: Any, columns: list[str], rows: list[list[Any]]) -> None:
 
 
 def _data_sheet(wb: Workbook, title: str, columns: list[str], rows: list[dict[str, Any]], accent: str) -> None:
-    """Write one formatted data sheet."""
+    """Write one formatted data sheet.
+
+    Args:
+        wb: Workbook to add the sheet to.
+        title: Sheet name (cut to Excel's 31-character limit).
+        columns: Column order.
+        rows: Output rows; must match the corresponding CSV file row for row.
+        accent: Header colour as a 6-digit hex string.
+    """
     ws = wb.create_sheet(title[:31])
     _header(ws, 1, columns, accent)
     values = []
@@ -97,6 +142,7 @@ def _data_sheet(wb: Workbook, title: str, columns: list[str], rows: list[dict[st
             vals.append(v)
         values.append(vals)
         ws.append(vals)
+    # Row highlights. On-prem takes priority over "possibly unused" when both apply.
     for i, r in enumerate(rows, 2):
         fill = None
         if r.get("uses_onprem") is True or r.get("is_onprem") is True:
@@ -113,6 +159,7 @@ def _data_sheet(wb: Workbook, title: str, columns: list[str], rows: list[dict[st
                 ws.cell(row=i, column=j).number_format = "0.0%"
             if c == "complexity" and r.get(c) in FILL_COMPLEXITY:
                 ws.cell(row=i, column=j).fill = FILL_COMPLEXITY[r[c]]
+    # Keep the first column visible on the wide Activities and Pipelines sheets.
     ws.freeze_panes = "B2" if title in ("Activities", "Pipelines") else "A2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{max(len(rows) + 1, 1)}"
     _widths(ws, columns, values)
@@ -120,7 +167,23 @@ def _data_sheet(wb: Workbook, title: str, columns: list[str], rows: list[dict[st
 
 def _summary_table(ws: Any, row: int, title: str, headers: list[str], items: list[list[Any]], accent: str,
                    chart_title: str) -> int:
-    """Write a summary table with a native bar chart to its right; return the next free row."""
+    """Write a summary table with a native bar chart to its right; return the next free row.
+
+    The chart references the table's cells, so it always shows the table's numbers.
+
+    Args:
+        ws: Summary worksheet.
+        row: First row to use (title row).
+        title: Table title.
+        headers: Column headers; the last column holds the values to chart.
+        items: Table rows.
+        accent: Header colour.
+        chart_title: Title of the bar chart.
+
+    Returns:
+        The next free row. At least 17 rows are reserved, because the chart (about 15 rows
+        tall) must not overlap the next table.
+    """
     ws.cell(row=row, column=1, value=title).font = Font(bold=True, size=12)
     _header(ws, row + 1, headers, accent)
     for i, it in enumerate(items):
@@ -128,7 +191,7 @@ def _summary_table(ws: Any, row: int, title: str, headers: list[str], items: lis
             ws.cell(row=row + 2 + i, column=1 + j, value=v)
     if items:
         chart = BarChart()
-        chart.type = "bar"
+        chart.type = "bar"  # horizontal bars
         chart.title = chart_title
         chart.legend = None
         chart.height, chart.width = 7.5, 16
@@ -143,13 +206,27 @@ def _summary_table(ws: Any, row: int, title: str, headers: list[str], items: lis
 
 def write_excel_report(path: Path, m: Metrics, data: dict[str, list[dict[str, Any]]], opts: ReportOptions,
                        categories: dict[str, list[str]], complexity_text: str) -> None:
-    """Write ADF_Discovery_Report.xlsx."""
+    """Write ADF_Discovery_Report.xlsx.
+
+    Args:
+        path: Output file path.
+        m: Shared metrics for the Summary sheet.
+        data: Output rows for the data sheets.
+        opts: Branding options (also used for the workbook properties).
+        categories: Connection category definitions for the Read Me sheet.
+        complexity_text: Plain-language complexity rules for the Read Me sheet.
+
+    Side effects:
+        Creates or overwrites ``path``.
+    """
+    # openpyxl expects a 6-digit hex colour without "#"; anything else falls back to the default.
     accent = (opts.accent_color or "#1F4E79").lstrip("#").upper()
     if len(accent) != 6:
         accent = "1F4E79"
     wb = Workbook()
     ws = wb.active
     ws.title = "Summary"
+    # Summary sheet, rows 1 to 6: report header block.
     head = [("ADF Discovery Report", None), ("Client", opts.client_name), ("Project", opts.project_name),
             ("Scan date", m.scan["timestamp"]), ("Prepared by", opts.prepared_by),
             ("Classification", opts.classification)]
@@ -157,6 +234,7 @@ def write_excel_report(path: Path, m: Metrics, data: dict[str, list[dict[str, An
         ws.cell(row=i, column=1, value=k).font = Font(bold=True, size=16 if i == 1 else 11)
         if v is not None:
             ws.cell(row=i, column=2, value=v)
+    # KPI table (same eight KPIs as the HTML executive summary), then key findings.
     row = 8
     ws.cell(row=row, column=1, value="Key metrics").font = Font(bold=True, size=12)
     _header(ws, row + 1, ["Metric", "Value"], accent)
@@ -168,6 +246,8 @@ def write_excel_report(path: Path, m: Metrics, data: dict[str, list[dict[str, An
     for i, f in enumerate(key_findings(m), 1):
         ws.cell(row=row + i, column=1, value=f"{i}. {f}")
     row += len(key_findings(m)) + 2
+
+    # Summary tables, each with a chart to its right.
     row = _summary_table(ws, row, "Activity types (top 15)", ["Activity type", "Count"],
                          [list(x) for x in m.activity_type_counts[:15]], accent, "Activities by type")
     row = _summary_table(ws, row, "Connection categories", ["Category", "Linked services"],
@@ -179,6 +259,7 @@ def write_excel_report(path: Path, m: Metrics, data: dict[str, list[dict[str, An
     ws.column_dimensions["A"].width = 60
     ws.column_dimensions["B"].width = 16
 
+    # Data sheets. The Pipelines sheet adds fingerprint_id and pattern_rank for easy filtering.
     for title, key, cols, _ in DATA_SHEETS:
         rows = data[key]
         if key == "pipelines":
@@ -186,6 +267,7 @@ def write_excel_report(path: Path, m: Metrics, data: dict[str, list[dict[str, An
                          pattern_rank=m.pattern_rank.get(r["pipeline_name"], "")) for r in rows]
         _data_sheet(wb, title, cols, rows, accent)
 
+    # Read Me sheet: sheet purposes, column definitions, complexity rules and categories.
     rm = wb.create_sheet("Read Me")
     r = 1
     rm.cell(row=r, column=1, value="ADF Discovery Report - Read Me").font = Font(bold=True, size=14)

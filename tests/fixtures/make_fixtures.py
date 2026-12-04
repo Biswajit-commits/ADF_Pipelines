@@ -1,6 +1,27 @@
 """Generates the hand-made ADF JSON fixtures under tests/fixtures/repo and tests/fixtures/metadata.
 
 Run once with: python tests/fixtures/make_fixtures.py
+
+Purpose
+    Builds a small ADF Git repository that exercises every rule the tests check, instead of
+    maintaining dozens of JSON files by hand. Re-run it after changing a fixture, then
+    commit the generated files.
+
+What the fixture repository contains
+    - PL_Load_Sales / PL_Load_HR: the spec Section 9 worked example (same fingerprint).
+    - PL_Nested: ForEach, IfCondition, Until and Switch nested several levels deep,
+      plus inactive activities.
+    - PL_Simple, PL_Load_Sales, PL_OnPrem: one Low, Medium and High complexity pipeline.
+    - PL_Config: Lookups covering every config table access method and role.
+    - PL_Cycle, PL_Parent, PL_Script: dependency cycle, missing child pipeline, an unknown
+      activity type and a pipeline name containing <script>.
+    - broken.json and notes.txt: an invalid JSON file and a non-JSON file.
+    - Linked services with a plain-text password (FIXTURE_PASSWORD), Key Vault secrets, a
+      self-hosted runtime and a missing runtime.
+    - Returned metadata files, including a data file with a marker value (DATA_SECRET).
+
+FIXTURE_PASSWORD, FIXTURE_USER and DATA_SECRET are searched for in every output file to
+prove that secrets and config table data never leak into reports.
 """
 
 from __future__ import annotations
@@ -17,14 +38,26 @@ DATA_SECRET = "SECRETDATAVALUE123"
 
 
 def ref(name: str, kind: str = "DatasetReference") -> dict:
+    """Build an ADF reference object, e.g. {"referenceName": "DS_X", "type": "DatasetReference"}."""
     return {"referenceName": name, "type": kind}
 
 
 def dep(name: str, cond: str = "Succeeded") -> dict:
+    """Build a dependsOn entry with a single dependency condition (default Succeeded)."""
     return {"activity": name, "dependencyConditions": [cond]}
 
 
 def lookup(name: str, ds: str, query=None, deps=None, first_row_only=None, proc=None) -> dict:
+    """Build a Lookup activity.
+
+    Args:
+        name: Activity name.
+        ds: Dataset name.
+        query: Optional sqlReaderQuery (a string or an expression object).
+        deps: Optional dependsOn list.
+        first_row_only: Optional firstRowOnly value; omitted means the ADF default (true).
+        proc: Optional sqlReaderStoredProcedureName.
+    """
     src: dict = {"type": "AzureSqlSource"}
     if query is not None:
         src["sqlReaderQuery"] = query
@@ -37,21 +70,25 @@ def lookup(name: str, ds: str, query=None, deps=None, first_row_only=None, proc=
 
 
 def copy(name: str, src: str, sink: str, deps=None) -> dict:
+    """Build a Copy activity with one input (source) and one output (sink) dataset."""
     return {"name": name, "type": "Copy", "dependsOn": deps or [], "inputs": [ref(src)], "outputs": [ref(sink)],
             "typeProperties": {"source": {"type": "DelimitedTextSource"}, "sink": {"type": "AzureSqlSink"}}}
 
 
 def sp(name: str, proc: str, deps=None, ls: str = "LS_AzSql") -> dict:
+    """Build a SqlServerStoredProcedure activity that references a linked service directly."""
     return {"name": name, "type": "SqlServerStoredProcedure", "dependsOn": deps or [],
             "linkedServiceName": ref(ls, "LinkedServiceReference"), "typeProperties": {"storedProcedureName": proc}}
 
 
 def web(name: str, deps=None) -> dict:
+    """Build a WebActivity (an external call, which affects the complexity rating)."""
     return {"name": name, "type": "WebActivity", "dependsOn": deps or [],
             "typeProperties": {"url": "about:blank", "method": "POST"}}
 
 
 def simple(name: str, typ: str, deps=None, **extra) -> dict:
+    """Build an activity of any type with empty typeProperties; extra fields override or add keys."""
     d = {"name": name, "type": typ, "dependsOn": deps or [], "typeProperties": {}}
     d.update(extra)
     return d
@@ -74,6 +111,10 @@ def load_pipeline(name: str, names: dict, src_ds: str, table: str) -> dict:
 
 
 def pipelines() -> dict[str, dict]:
+    """Return every fixture pipeline as {file name stem: pipeline JSON}.
+
+    Each pipeline exists to exercise specific rules; see the module docstring.
+    """
     sales = load_pipeline("PL_Load_Sales", {"lookup": "GetTableList", "loop": "LoopTables", "copy": "CopyToStaging",
                                             "merge": "MergeSales", "log": "LogSuccess", "alert": "SendAlert",
                                             "proc1": "usp_merge_sales", "proc2": "usp_log"},
@@ -143,6 +184,11 @@ def pipelines() -> dict[str, dict]:
 
 
 def main() -> None:
+    """Write all fixture files to disk (repository objects and returned metadata).
+
+    Side effects:
+        Overwrites files under tests/fixtures/repo and tests/fixtures/metadata.
+    """
     files: dict[str, dict] = {}
     for n, p in pipelines().items():
         files[f"pipeline/{n}.json"] = p
@@ -200,9 +246,12 @@ def main() -> None:
         p = REPO / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(obj, indent=2), encoding="utf-8")
+    # Deliberately bad files: one invalid JSON file and one non-JSON file.
     (REPO / "pipeline" / "broken.json").write_text("{ this is not json", encoding="utf-8")
     (REPO / "pipeline" / "notes.txt").write_text("ignore me", encoding="utf-8")
 
+    # Returned metadata for fixture-sql / etl_db. hr_config and src are deliberately missing,
+    # so they become TABLE_NOT_FOUND_IN_METADATA; api_password is a sensitive column.
     META.mkdir(parents=True, exist_ok=True)
     pre = "fixture-sql.database.windows.net__etl_db"
     (META / f"{pre}__columns.csv").write_text(

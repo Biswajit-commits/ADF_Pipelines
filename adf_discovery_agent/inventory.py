@@ -4,6 +4,11 @@ inventory.py builds the four main inventory tables of the discovery report: pipe
 
 It also gives each pipeline a complexity rating.
 
+How it fits in
+    Runs after loader.py, resolver.py and fingerprint.assign_levels(). It returns plain
+    Python rows (lists, booleans and integers are kept as native types); report.py and
+    report_excel.py format them for CSV and Excel. metrics.py computes all report figures
+    from the same rows, so every output shows the same numbers.
 """
 
 from __future__ import annotations
@@ -20,9 +25,23 @@ from .warnings_log import WarningsLog
 
 def rate_complexity(pl_row: dict[str, Any], acts: list[Activity], labels: dict[str, str],
                     cfg: dict[str, Any]) -> tuple[str, list[str]]:
-    """Return (rating, reasons) per Section 7.1.1 using config/complexity.json."""
+    """Return (rating, reasons) per Section 7.1.1 using config/complexity.json.
+
+    Args:
+        pl_row: Pipeline inventory row; needs uses_onprem, max_nesting_depth,
+            total_activity_count and calls_pipelines.
+        acts: All activities of the pipeline, including nested ones.
+        labels: Activity type labels; types with no label count as complex ("Other(...)").
+        cfg: Thresholds and type lists from config/complexity.json.
+
+    Returns:
+        ("High" | "Medium" | "Low", reasons). Only the reasons for the final rating are
+        returned, so a High pipeline does not also list Medium reasons.
+    """
     hi, med = cfg.get("high", {}), cfg.get("medium", {})
     types = {a.type for a in acts}
+
+    # High rules: any single match makes the pipeline High.
     reasons: list[str] = []
     if pl_row["uses_onprem"]:
         reasons.append("onprem_source")
@@ -38,6 +57,8 @@ def rate_complexity(pl_row: dict[str, Any], acts: list[Activity], labels: dict[s
         reasons.append("many_activities")
     if reasons:
         return "High", reasons
+
+    # Medium rules: only checked when no High rule matched.
     n = pl_row["total_activity_count"]
     if med.get("min_activity_count", 8) <= n <= med.get("max_activity_count", 25):
         reasons.append("moderate_activities")
@@ -47,6 +68,8 @@ def rate_complexity(pl_row: dict[str, Any], acts: list[Activity], labels: dict[s
         reasons.append("calls_children")
     if types & set(med.get("external_call_types", [])):
         reasons.append("external_call")
+
+    # Any non-Succeeded dependency means the pipeline has a failure or completion path to convert.
     if any(c != "Succeeded" for a in acts for d in a.depends_on for c in d.conditions):
         reasons.append("error_handling_path")
     if reasons:
@@ -56,8 +79,23 @@ def rate_complexity(pl_row: dict[str, Any], acts: list[Activity], labels: dict[s
 
 def build_inventory(repo: Repo, resolver: Resolver, labels: dict[str, str], complexity_cfg: dict[str, Any],
                     warnings: WarningsLog) -> dict[str, list[dict[str, Any]]]:
-    """Build all inventory rows. Values are Python types (lists, bools, ints); writers format them."""
+    """Build all inventory rows. Values are Python types (lists, bools, ints); writers format them.
+
+    Args:
+        repo: Loaded and resolved repository (dependency levels already assigned).
+        resolver: Used for linked service categories and integration runtime types.
+        labels: Activity type labels from config/labels.json.
+        complexity_cfg: Settings from config/complexity.json.
+        warnings: Receives warnings for missing child pipelines and trigger targets.
+
+    Returns:
+        A dict with keys "pipelines", "activities", "connections" and "triggers", each a
+        list of rows keyed by the matching models.*_COLUMNS names, sorted by name.
+    """
     pipelines = sorted(repo.pipelines.values(), key=lambda p: p.name)
+
+    # Pass 1: build the call graph (who calls whom) and the trigger map, because each
+    # pipeline row needs both its own calls and the reverse "called by" information.
     calls: dict[str, set[str]] = {}
     called_by: dict[str, set[str]] = defaultdict(set)
     for pl in pipelines:
@@ -77,6 +115,8 @@ def build_inventory(repo: Repo, resolver: Resolver, labels: dict[str, str], comp
                 warnings.add("trigger", t.name, f"Referenced pipeline '{p}' not found")
             triggered[p].add(t.name)
 
+    # Pass 2: one pipeline row and one row per activity (nested activities included).
+    # Linked service usage per pipeline is collected here for the connection inventory.
     pipeline_rows, activity_rows = [], []
     ls_pipelines: dict[str, set[str]] = defaultdict(set)
     for pl in pipelines:
@@ -93,6 +133,8 @@ def build_inventory(repo: Repo, resolver: Resolver, labels: dict[str, str], comp
             "triggers": sorted(triggered[pl.name]), "has_trigger": bool(triggered[pl.name]),
             "uses_onprem": any(a.uses_onprem for a in acts),
             "uses_dataflow": any(a.type == "ExecuteDataFlow" for a in acts), "linked_services_used": lss,
+
+            # Neither triggered nor called: a candidate for scope reduction, not proof of non-use.
             "possibly_unused": not triggered[pl.name] and not called_by[pl.name],
         }
         row["complexity"], row["complexity_reasons"] = rate_complexity(row, acts, labels, complexity_cfg)
@@ -100,6 +142,7 @@ def build_inventory(repo: Repo, resolver: Resolver, labels: dict[str, str], comp
         for a in acts:
             activity_rows.append(_activity_row(a, labels, warnings))
 
+    # Connection inventory: one row per linked service, including unused ones.
     connection_rows = []
     for ls in sorted(repo.linked_services.values(), key=lambda x: x.name):
         ir_type = resolver.ir_type(ls.integration_runtime, ls.name)
@@ -121,7 +164,12 @@ def build_inventory(repo: Repo, resolver: Resolver, labels: dict[str, str], comp
 
 
 def _activity_row(a: Activity, labels: dict[str, str], warnings: WarningsLog) -> dict[str, Any]:
-    """One activity_inventory row."""
+    """One activity_inventory row.
+
+    The short label is computed here with ``warnings`` so that an unknown activity type
+    is reported once per activity. depends_on entries are formatted
+    "ActivityName:Condition1,Condition2" as the output contract requires.
+    """
     return {
         "pipeline_name": a.pipeline_name, "activity_name": a.name, "activity_type": a.type,
         "short_label": short_label(a, labels, warnings), "parent_activity": a.parent, "branch": a.branch,

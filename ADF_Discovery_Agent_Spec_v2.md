@@ -11,6 +11,14 @@ The agent only **discovers and reports**. It must not convert, modify or deploy 
 
 These outputs will later feed the conversion accelerator (ADF -> Snowflake stored procedures + Airflow orchestration), so the output formats defined here are a contract and must be followed exactly.
 
+### Revision notes (v2.1)
+
+Changes made after the first implementation of this spec. No output file, column or fingerprint rule changed.
+
+- **Configurable folder mapping** (Sections 3, 4, 5, 7.6, 10, 12): object folders are mapped in `config/folders.json` (override with `--folders`), read recursively and matched case-insensitively. Anything not loaded (missing, unmapped, wrong-type or duplicate files) is reported in `warnings.csv`, so no file is skipped silently. The console summary shows folder coverage.
+- **Code documentation standard** (Section 2): module, class and function docstrings plus "why" comments are required in all Python files, including tests and `run_discovery.py`.
+- **Click-to-run wrapper** (Section 3): `run_discovery.py` at the repository root.
+
 ---
 
 ## 2. Technical requirements
@@ -24,7 +32,12 @@ These outputs will later feed the conversion accelerator (ADF -> Snowflake store
 - Build the HTML report with the standard library only (no web frameworks, no external CSS/JS libraries, no CDN links).
 - Use `pytest` for tests.
 - Provide a `requirements.txt` listing `openpyxl` and `pytest`.
-- Type hints on all functions. Docstrings on all public functions and classes.
+- Type hints on all functions.
+- Code documentation (applies to every Python file, including `tests/` and `run_discovery.py`):
+  - A module docstring at the top of every file: its purpose, main responsibilities, and where it fits in the scan flow (load, resolve, inventory, fingerprint, config tables, metrics, reports).
+  - A docstring for every class (purpose and key attributes) and every function and method, including private and nested helpers. Describe what it does, important arguments, the return value, and exceptions or side effects where relevant.
+  - Comments before complex logic, important processing steps and non-obvious conditions. Explain why something is done, not what the code does; do not comment obvious statements.
+  - Simple, professional English; short comments on separate lines with blank lines between sections; one consistent style across all files.
 - All output files written as UTF-8 with BOM (`utf-8-sig`) so they open correctly in Excel.
 - The agent must never crash because of one bad or unexpected file. Log a warning, record it in the warnings output, and continue.
 
@@ -40,6 +53,7 @@ adf_discovery_agent/
     labels.json          # activity type -> short label mapping (Section 8.2)
     categories.json      # linked service type -> category mapping (Section 8.3)
     complexity.json      # complexity rating thresholds (Section 7.1.1)
+    folders.json         # object type -> folder name(s), plus ignore list (Section 5)
   loader.py              # reads Git-format ADF folders
   models.py              # dataclasses
   resolver.py            # activity -> dataset -> linked service -> integration runtime
@@ -57,12 +71,15 @@ adf_discovery_agent/
   warnings_log.py        # collects warnings
 tests/
   fixtures/              # small hand-made ADF JSON samples
+    make_fixtures.py     # generates the fixture repository and metadata files
   test_loader.py
   test_resolver.py
   test_inventory.py
   test_fingerprint.py
   test_reports.py
   test_config_tables.py
+  test_folders.py        # folder mapping (Section 5)
+run_discovery.py         # click-to-run wrapper with a settings block (repository root)
 ```
 
 ---
@@ -77,6 +94,7 @@ Optional arguments:
 
 - `--labels <path>`: override the default `labels.json`.
 - `--categories <path>`: override the default `categories.json`.
+- `--folders <path>`: override the default `folders.json`, for repositories whose folder names differ from the ADF defaults (Section 5).
 - `--log-level <DEBUG|INFO|WARNING>`: default `INFO`.
 - `--formats <list>`: comma-separated report formats to produce, from `csv`, `md`, `html`, `xlsx`. Default: all four. CSV files are always produced because other tools depend on them; this option only controls `md`, `html` and `xlsx`.
 - `--client-name <text>`: client name shown on the HTML and Excel reports. Default: empty.
@@ -89,13 +107,13 @@ Optional arguments:
 - `--live-metadata <connections.yaml>`: optional; read config table metadata directly from source databases using read-only connections (Section 7.11.5). Use only with client approval.
 - `--export-config-data`: with `--live-metadata`, also export config table data to CSV.
 
-On completion, print a short console summary: number of pipelines, activities, linked services, triggers, distinct fingerprints, and warnings, plus the output folder path.
+On completion, print a short console summary: number of pipelines, activities, linked services, triggers, distinct fingerprints, and warnings, plus the output folder path. Then print a **folder coverage** list: for each object type, the folder(s) read (or `NOT FOUND` with the names looked for) and the number of files loaded and skipped, plus the number of JSON files outside mapped folders that were not loaded.
 
 ---
 
 ## 5. Input format
 
-The input is an ADF Git repository root. It contains one folder per object type, each holding one JSON file per object:
+The input is an ADF Git repository root. By default it contains one folder per object type, each holding one JSON file per object (this is the layout ADF's own Git integration creates):
 
 ```
 <repo-root>/
@@ -108,10 +126,43 @@ The input is an ADF Git repository root. It contains one folder per object type,
   factory/               # optional, may be ignored
 ```
 
-- Any folder may be missing; treat a missing folder as zero objects and log an INFO message.
-- Every JSON file has a top-level `name` and a `properties` object.
-- Ignore non-JSON files.
+### 5.1 Folder mapping (`config/folders.json`)
+
+Folder names are not hard-coded. `config/folders.json` maps each object type to one or more folder paths relative to `--input`, plus an `ignore` list:
+
+```json
+{
+  "pipeline": ["pipeline"],
+  "dataset": ["dataset"],
+  "linkedService": ["linkedService"],
+  "trigger": ["trigger"],
+  "dataflow": ["dataflow"],
+  "integrationRuntime": ["integrationRuntime"],
+  "ignore": ["factory", "tests", "publish_config.json", "arm-template-parameters-definition.json"]
+}
+```
+
+- `--folders <path>` replaces the default file. Any object type left out uses its standard ADF folder name.
+- A type may list several folders, for example `"pipeline": ["Pipelines_Export", "legacy/pipelines"]`. A single string is accepted as a one-item list.
+- `ignore` entries match a folder or file name at any depth, or a path relative to the root. Hidden folders (starting with `.`) are always ignored.
+- Unknown keys (for example the typo `pipelines`) or values that are not lists of strings stop the run with a clear message.
+
+### 5.2 Reading rules
+
+- Mapped folders are matched exactly first, then case-insensitively part by part (exports made on Windows often differ only in letter case).
+- JSON files are read from each mapped folder **and its subfolders**. Non-JSON files are ignored.
+- Every JSON file has a top-level `name` and a `properties` object; a file without them is skipped with a warning.
 - If a file fails to parse, record a warning and skip it.
+- ADF Git files carry a top-level `type` such as `Microsoft.DataFactory/factories/pipelines`. If that type does not match the folder's object type, the file is skipped with a warning (it would otherwise be parsed as the wrong object).
+- If two files of the same type have the same object name, the first (in sorted path order) is loaded and the other is skipped with a warning, because ADF references objects by name.
+
+### 5.3 Nothing is skipped silently
+
+- **Missing mapped folder:** treat it as zero objects. Record a warning when the `pipeline` folder is missing, and for any other type only when loaded objects reference it (activities reference datasets; datasets or activities reference linked services; ExecuteDataFlow activities exist; linked services reference a non-default integration runtime). A missing `trigger` folder is logged as INFO only.
+- **Files outside mapped folders:** after loading, walk the rest of the input folder (skipping mapped, ignored and hidden folders, the output folder and the agent's own package folder) and record one warning per folder and kind:
+  - ADF object files of a supported type: name the `folders.json` entry to add (for example `add "Pipelines_Export" to "pipeline"`). They are **not** loaded automatically, so the user stays in control of what is scanned.
+  - ADF object files of a type the agent does not use (for example `managedVirtualNetworks`): reported as not used.
+  - Other JSON files: listed by name (up to five), with a hint to add them to `ignore`.
 
 ---
 
@@ -372,6 +423,8 @@ Sections 2 to 9 of `summary.md` must use the shared metrics from Section 7.8, an
 | `message` | Clear description of the issue |
 
 Typical warnings: unparseable file, missing referenced dataset/linked service/IR/pipeline, unresolved (expression-based) reference, dependency on an unknown activity, dependency cycle, unknown activity type, unknown linked service type.
+
+Folder mapping warnings (Section 5), recorded with `object_type` = `file`: missing mapped folder that is needed, folder with ADF object files that is not mapped (with the `folders.json` entry to add), ADF files of an unsupported type, non-ADF JSON files, a file whose ADF type does not match its folder, and duplicate object names.
 
 
 ### 7.7 Client report files
@@ -944,6 +997,17 @@ Create small hand-made JSON fixtures under `tests/fixtures/` in the Git folder l
 - Loading fixture metadata files sets `ddl_status` correctly, fills `config_table_columns.csv`, flags sensitive columns, and produces the reconstructed DDL file.
 - Data values from data files never appear in any report.
 
+**Folder mapping** (Section 5)
+- The default mapping loads the fixture repository with no folder warnings.
+- A renamed pipeline folder produces a "No pipeline folder found" warning and an unmapped-folder warning naming the `folders.json` entry to add; after mapping it in `folders.json`, all pipelines load.
+- JSON files in subfolders of a mapped folder are loaded.
+- Folder names match case-insensitively, and one object type can be read from several folders.
+- A file whose ADF type does not match its folder, and a duplicate object name, are skipped with warnings.
+- Non-ADF JSON files and unsupported ADF object types are reported; ignored folders are not; adding a file to `ignore` silences its warning.
+- A missing folder warns only when objects reference that type (a missing `trigger` folder does not warn).
+- A `folders.json` with an unknown key stops the run.
+- `run_scan` honours `--folders`, and an output folder inside the repository is not reported as unmapped on a second run.
+
 **Worked example**
 - Section 9 produces exactly the expected fingerprint text, and both pipelines share one ID.
 
@@ -973,6 +1037,8 @@ The generated code is complete when:
 3. The number of rows in `pipeline_inventory.csv` equals the number of valid pipeline files.
 4. Nested activities appear in `activity_inventory.csv` with correct `parent_activity`, `branch` and `nesting_depth`.
 5. All tests in Section 10 pass.
-6. Label, category and complexity settings can be changed through the JSON config files without code changes.
+6. Label, category, complexity and folder mapping settings can be changed through the JSON config files (`labels.json`, `categories.json`, `complexity.json`, `folders.json`) without code changes.
 7. The HTML report opens offline in a browser, prints cleanly to PDF, and the Excel report opens in Excel with formatting, filters and charts as described in Sections 7.9 and 7.10.
 8. No secrets (passwords, user names, keys, connection strings) or config table data values appear in any output file.
+9. No JSON file under the input folder is skipped without a warning, unless it is in an ignored location (Section 5.3).
+10. Every Python file meets the code documentation standard in Section 2.

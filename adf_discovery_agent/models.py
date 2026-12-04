@@ -4,6 +4,11 @@ models.py defines the data model the agent shares across modules.
 
 It has no logic of its own: just constants, dataclasses for the parsed ADF objects, and the fixed column lists for each output file.
 
+How it fits in
+    - loader.py creates these objects from the repository JSON files.
+    - resolver.py and fingerprint.py fill in the derived fields on Activity.
+    - The *_COLUMNS lists define the exact column order of every CSV file. Other tools
+      (the Conversion Accelerator) depend on them, so treat them as a contract.
 """
 
 from __future__ import annotations
@@ -11,13 +16,21 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+# Placeholder used wherever a value cannot be determined (for example an expression-based reference).
 UNRESOLVED = "UNRESOLVED"
+
+# ADF's implicit default integration runtime. It has no file in the repository and is always Managed.
 AUTO_IR = "AutoResolveIntegrationRuntime"
 
 
 @dataclass
 class Dependency:
-    """A dependsOn entry of an activity."""
+    """A dependsOn entry of an activity.
+
+    Attributes:
+        activity: Name of the activity this one waits for (in the same activity list).
+        conditions: Dependency conditions such as Succeeded, Failed, Skipped or Completed.
+    """
 
     activity: str
     conditions: list[str]
@@ -25,7 +38,18 @@ class Dependency:
 
 @dataclass
 class Activity:
-    """One ADF activity, possibly nested inside a container."""
+    """One ADF activity, possibly nested inside a container.
+
+    The first group of fields comes straight from the pipeline JSON (set by loader.py).
+    The later fields are derived: ``level`` by fingerprint.assign_levels() and the
+    reference and category fields by resolver.Resolver.
+
+    Key attributes:
+        parent / branch / nesting_depth: Where the activity sits. Top-level activities have
+            an empty parent and depth 0.
+        inner: For containers, the inner activity lists as (branch, activities) pairs.
+        raw: The original activity JSON, kept for fields the parser does not model.
+    """
 
     name: str
     type: str
@@ -60,7 +84,14 @@ class Activity:
 
 @dataclass
 class Pipeline:
-    """One ADF pipeline."""
+    """One ADF pipeline.
+
+    Attributes:
+        folder: ADF UI folder path (properties.folder.name), not a file system folder.
+        parameters / variables: Names only; values are not needed for discovery.
+        activities: Top-level activities. Nested activities live in Activity.inner.
+        file_path: Source JSON file, kept for troubleshooting.
+    """
 
     name: str
     folder: str = ""
@@ -74,7 +105,13 @@ class Pipeline:
 
 @dataclass
 class Dataset:
-    """One ADF dataset."""
+    """One ADF dataset.
+
+    Attributes:
+        linked_service: Name of the linked service behind the dataset, UNRESOLVED if it is
+            an expression, or None if absent.
+        type_properties: Raw typeProperties; used to find config table schema and table names.
+    """
 
     name: str
     type: str = ""
@@ -85,7 +122,15 @@ class Dataset:
 
 @dataclass
 class LinkedService:
-    """One ADF linked service. type_properties is kept in memory only and never written out."""
+    """One ADF linked service. type_properties is kept in memory only and never written out.
+
+    type_properties can contain connection strings and credentials. Only the server and
+    database names are ever extracted from it (see config_tables.server_and_database()).
+
+    Attributes:
+        integration_runtime: IR name from connectVia, or AUTO_IR when not set.
+        uses_key_vault: True if any secret is an Azure Key Vault reference.
+    """
 
     name: str
     type: str = ""
@@ -97,7 +142,11 @@ class LinkedService:
 
 @dataclass
 class IntegrationRuntime:
-    """One ADF integration runtime."""
+    """One ADF integration runtime.
+
+    Attributes:
+        type: SelfHosted (reaches on-premises systems) or Managed.
+    """
 
     name: str
     type: str = ""
@@ -105,7 +154,11 @@ class IntegrationRuntime:
 
 @dataclass
 class Trigger:
-    """One ADF trigger."""
+    """One ADF trigger, flattened to the trigger_inventory.csv fields.
+
+    Schedule fields are filled for schedule and tumbling window triggers.
+    event_details is filled for blob and custom event triggers.
+    """
 
     name: str
     type: str = ""
@@ -121,7 +174,7 @@ class Trigger:
 
 @dataclass
 class DataFlow:
-    """One ADF mapping data flow."""
+    """One ADF mapping data flow, summarised by its number of sources, sinks and transformations."""
 
     name: str
     type: str = ""
@@ -132,7 +185,10 @@ class DataFlow:
 
 @dataclass
 class Repo:
-    """All objects loaded from an ADF Git repository."""
+    """All objects loaded from an ADF Git repository.
+
+    Every collection is a dict keyed by object name, because ADF references objects by name.
+    """
 
     root: str
     pipelines: dict[str, Pipeline] = field(default_factory=dict)
@@ -144,6 +200,13 @@ class Repo:
     # Per object type: folders used, files loaded/skipped; plus "unmapped" file count.
     coverage: dict[str, Any] = field(default_factory=dict)
 
+
+# ---------------------------------------------------------------------------
+# Output column contracts.
+#
+# Each list fixes the exact columns and their order for one CSV file (and the matching
+# Excel sheet). Do not reorder or rename without updating downstream consumers.
+# ---------------------------------------------------------------------------
 
 PIPELINE_COLUMNS = [
     "pipeline_name", "folder", "total_activity_count", "top_level_activity_count", "max_nesting_depth",
@@ -183,4 +246,5 @@ CONFIG_COLUMN_COLUMNS = [
     "identity_seed", "identity_increment", "is_primary_key", "primary_key_ordinal", "is_sensitive",
 ]
 # Columns whose values are kept in the order given (not sorted) when joined.
+# The primary key column order matters, so it must not be sorted alphabetically.
 ORDERED_LIST_COLUMNS = {"primary_key"}

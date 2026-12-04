@@ -3,7 +3,7 @@
 ## 1. Scan details
 
 - Input path: .
-- Scan timestamp: 2026-12-02 14:54:03
+- Scan timestamp: 2026-12-04 11:14:03
 - Agent version: 2.0.0
 
 ## 2. Totals
@@ -39,7 +39,7 @@
 3. 49 pipelines are neither triggered nor called by other pipelines and may be unused; confirming these could reduce migration scope.
 4. 4 pipelines (7%) are rated High complexity, mainly due to ExecuteDataFlow activities and deeply nested containers.
 5. 3 triggers are stopped in ADF and 1 is event-based; both need confirmation of the intended schedule in the target.
-6. The scan raised 2 warnings, mostly related to file objects; see the Warnings section.
+6. The scan raised 1 warning, mostly related to linkedService objects; see the Warnings section.
 
 ## 3. Activity types
 
@@ -179,4 +179,4 @@
 
 ## 10. Warnings
 
-Total warnings: 2. See `warnings.csv` for details.
+Total warnings: 1. See `warnings.csv` for details.
