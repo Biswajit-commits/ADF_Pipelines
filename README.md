@@ -353,57 +353,49 @@ Before the steps, it helps to separate three things:
 
 ## Execution flow diagram
 
-```mermaid
-flowchart TD
-    A["Start: python -m adf_discovery_agent scan<br/>or run_discovery.py"] --> W{"run_discovery.py?"}
-    W -- yes --> W1["Find repo root, set sys.path,<br/>check openpyxl (else drop xlsx)"]
-    W -- no --> B
-    W1 --> B["__main__.main()<br/>parse args, logging.basicConfig"]
-    B --> V{"Options valid?"}
-    V -- no --> VE["parser.error(): stop with message"]
-    V -- yes --> C["__main__.run_scan()<br/>load labels, categories, complexity JSON<br/>create WarningsLog"]
-    C --> F{"folders.json valid?"}
-    F -- no --> FE["SystemExit with message"]
-    F -- yes --> L["loader.load_repo()<br/>_read_type() per object type<br/>parse_activities(), _parse_trigger()"]
-    L --> LC["_missing_folder_warnings()<br/>_scan_unmapped()"]
-    LC --> R["resolver.Resolver.resolve_all()<br/>activity -> dataset -> linked service -> IR"]
-    R --> LV["fingerprint.assign_levels()<br/>per pipeline"]
-    LV --> I["inventory.build_inventory()<br/>pipelines, activities, connections, triggers<br/>rate_complexity()"]
-    I --> FP["fingerprint.build_fingerprints()<br/>fingerprints and pattern candidates"]
-    FP --> CT["config_tables.identify_config_tables()<br/>uses sql_tables.extract_tables()"]
-    CT --> LM{"--live-metadata?"}
-    LM -- yes --> LIVE["source_metadata.run_live_metadata()<br/>(SystemExit if pyodbc missing)"]
-    LM -- no --> SM{"--source-metadata?"}
-    LIVE --> LOAD["load_metadata()<br/>write_source_ddl()"]
-    SM -- yes --> LOAD
-    SM -- no --> REQ
-    LOAD --> REQ["write_metadata_request()<br/>(only if tables still pending)"]
-    REQ --> X{"xlsx requested?"}
-    X -- yes --> XL["report_excel.check_long_values()"]
-    X -- no --> M
-    XL --> M["metrics.compute_metrics()"]
-    M --> CSV["report.write_all_csv()<br/>(always)"]
-    CSV --> MD{"md?"}
-    MD -- yes --> MD1["report.write_summary_md()"]
-    MD -- no --> H
-    MD1 --> H{"html?"}
-    H -- yes --> H1["report_html.write_html_report()"]
-    H -- no --> E
-    H1 --> E{"xlsx?"}
-    E -- yes --> E1["report_excel.write_excel_report()"]
-    E -- no --> S
-    E1 --> S["main(): console summary<br/>print_coverage()"]
-    S --> Z["Exit code 0"]
+A plain-text overview of the main flow. Steps in `[brackets]` run only when their condition is met; the [step tables](#step-by-step-sequence) and [conditional paths](#conditional-paths-at-a-glance) above give the full detail.
 
-    WL[("WarningsLog<br/>shared by all steps")] -.-> L
-    WL -.-> R
-    WL -.-> I
-    WL -.-> CT
-    WL -.-> LOAD
-    WL -.-> M
+```
+python -m adf_discovery_agent scan ...    python run_discovery.py
+               |                                 |
+               |                                 | (finds repo root, sets sys.path,
+               |                                 |  drops xlsx if openpyxl is missing)
+               +--------> __main__.main() <------+
+                          parse args, configure logging
+                          (invalid options -> parser.error, stop)
+                                 |
+                                 v
+                    __main__.run_scan()
+                    load labels / categories / complexity JSON
+                    create the shared WarningsLog
+                    load folders.json (invalid -> SystemExit, stop)
+                                 |
+   1. loader.load_repo() ............... read and parse the repository,
+                                         then folder coverage checks
+   2. Resolver.resolve_all() ........... activity -> dataset -> linked service -> IR
+   3. fingerprint.assign_levels() ...... dependency levels, per pipeline
+   4. inventory.build_inventory() ...... pipelines, activities, connections,
+                                         triggers, complexity rating
+   5. fingerprint.build_fingerprints() . fingerprints and pattern candidates
+   6. config_tables.identify_config_tables()
+   7. [if --live-metadata]               run_live_metadata()
+                                         (SystemExit if pyodbc is missing)
+      [if --source-metadata or live]     load_metadata() + write_source_ddl()
+   8. write_metadata_request() ......... only if tables are still pending
+   9. [if xlsx] check_long_values()
+  10. metrics.compute_metrics()
+  11. write_all_csv() (always)
+      -> [md]   write_summary_md()
+      -> [html] write_html_report()
+      -> [xlsx] write_excel_report()
+                                 |
+                                 v
+              main(): console summary + print_coverage()  ->  exit code 0
+
+  WarningsLog collects problems from every step -> warnings.csv and all reports
 ```
 
-Bad files, missing references, cycles and similar problems never stop the scan. They are recorded in the shared `WarningsLog` (dotted lines) and end up in `warnings.csv` and every report. Only invalid options, an invalid `folders.json`, or live mode without `pyodbc` stop the run.
+Bad files, missing references, cycles and similar problems never stop the scan. They are recorded in the shared `WarningsLog` and end up in `warnings.csv` and every report. Only invalid options, an invalid `folders.json`, or live mode without `pyodbc` stop the run.
 
 ---
 
